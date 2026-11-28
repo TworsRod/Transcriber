@@ -1,5 +1,6 @@
 """Everything that talks to the local Ollama AI model. Free, offline."""
 import json
+import re
 import urllib.error
 import urllib.request
 
@@ -32,7 +33,7 @@ Rules:
 - Bullets are fragments, not full formal sentences. Use bold only for defined terms and numbers that matter.
 - Be concise.
 
-{terms}{mine}Transcript:
+{terms}{slides}{mine}Transcript:
 {text}
 """
 
@@ -142,6 +143,24 @@ def terms_block(terms):
             "do not add them if they were not discussed): " + ", ".join(terms[:80]) + "\n\n")
 
 
+def slide_outline(pages, limit=60):
+    """The lecturer's slide titles in order, from the module's uploaded PowerPoint/PDF files. '' if there are none worth using."""
+    rows = []
+    for p in pages:
+        m = re.fullmatch(r"(slide|page) (\d+)", p.get("loc", ""))
+        if not m or not str(p.get("file", "")).lower().endswith((".pptx", ".pdf")):
+            continue
+        line = next((x.strip() for x in p.get("text", "").splitlines() if len(x.strip()) > 2), "")
+        if line:
+            rows.append(f"{m.group(2)}. {' '.join(line.split()[:12])}")
+    if len(rows) < 3:
+        return ""
+    return ("The lecturer's slides, in order:\n" + "\n".join(rows[:limit]) + "\n"
+            "Order the notes to follow this slide order, with a short heading per slide that was actually discussed and (slide N) after it. "
+            "Skip slides that were not covered. Anything said that fits no slide goes last under 'Other points'. "
+            "Do not add slide content the lecturer didn't say.\n\n")
+
+
 def mine_block(mine):
     if not (mine or "").strip():
         return ""
@@ -149,7 +168,7 @@ def mine_block(mine):
             "and place each under the right section:\n" + mine.strip() + "\n\n")
 
 
-def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=None, template="lecture", mine=""):
+def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=None, template="lecture", mine="", slides=""):
     kind, secs = TEMPLATES.get(template) or TEMPLATES["lecture"]
     sections = "\n".join(f"  ## {x}" for x in secs)
     parts = split_words(transcript)
@@ -159,7 +178,7 @@ def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=
         head = "" if len(parts) == 1 else f"# Part {i}\n\n"
         if on_token and head:
             on_token(("\n\n" if i > 1 else "") + head)
-        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms), kind=kind.lower(), sections=sections, mine=mine_block(mine)), on_token=on_token)
+        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms), kind=kind.lower(), sections=sections, mine=mine_block(mine), slides=slides), on_token=on_token)
         out.append(head + notes)
     body = "\n\n".join(out)
     if len(parts) > 1:  # long session: add an overview on top of the part-by-part notes

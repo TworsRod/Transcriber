@@ -465,3 +465,22 @@ def test_gpu_support_install_logic(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         gpu.install("small")
     assert gpu.info()["can_install"] is False       # never offered on a Mac
+
+
+def test_slide_notes_outline_and_factcheck(tmp_path):
+    from lt import factcheck, llm
+    pages = [{"file": "week3.pptx", "loc": f"slide {i}", "text": t} for i, t in enumerate(
+        ["Lease accounting\nIFRS 16 overview", "Right-of-use asset\nInitial measurement", "Amortisation schedule and depreciation", "Lessee obligations"], 1)]
+    out = llm.slide_outline(pages)
+    assert "1. Lease accounting" in out and "3. Amortisation schedule" in out and "(slide N)" in out
+    assert llm.slide_outline(pages[:2]) == ""  # too few slides to be worth it
+    assert llm.slide_outline([{"file": "n.docx", "loc": "slide 1", "text": "x"}] * 5) == ""  # only slides and PDFs
+    segs = [{"text": "Today the lessee records a deprecation charge.", "t0": 0, "t1": 3},
+            {"text": "Amortization of the asset follows. The deprecation is straight line.", "t0": 3, "t1": 6},
+            {"text": "Lessees and lessors both matter.", "t0": 6, "t1": 8}]
+    items = factcheck.find(segs, pages)
+    assert [(i["word"], i["suggestion"]) for i in items] == [("deprecation", "depreciation")]  # spelling variants and plurals are left alone
+    assert items[0]["count"] == 2 and items[0]["where"] == "slide 3"
+    assert factcheck.find(segs, pages, ignored=["Deprecation"]) == []
+    assert factcheck.apply(segs, "deprecation", "depreciation") == 2
+    assert "Depreciation" not in segs[0]["text"] and "depreciation charge" in segs[0]["text"]

@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "check_updates": True,
     "use_gpu": "auto",
     "auto_chapters": True,
+    "slide_notes": True,
     "capture_slides": False,
     "tray": True,
     "gpu_libs_installed": False,

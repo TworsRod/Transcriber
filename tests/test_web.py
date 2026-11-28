@@ -309,3 +309,32 @@ def test_optional_addons_are_offered_not_crashed(tmp_path, monkeypatch):
         assert st == 200 and data[:2] == b"PK"
     finally:
         httpd.shutdown()
+
+
+def test_factcheck_endpoint_fixes_and_remembers(tmp_path):
+    from lt import projects
+    fakes.install(tmp_path, pace=0.002)
+    p = projects.Project("Leases")
+    p._ensure()
+    (p.files_dir / "w.pptx").write_bytes(b"")
+    (p.files_dir / "w.pptx.json").write_text(json.dumps([{"loc": f"slide {i}", "text": t} for i, t in enumerate(
+        ["Lease accounting overview", "Right-of-use asset", "Depreciation schedule", "Lessee obligations"], 1)]))
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    try:
+        sid = json.loads(_call(port, "/api/sessions")[1])["sessions"][0]["id"]
+        base = f"/api/session/{sid}/factcheck"
+        assert json.loads(_call(port, base)[1]) == {"items": [], "have_slides": False}  # no module yet
+        _call(port, f"/api/session/{sid}/meta", {"module": "Leases"})
+        d = json.loads(_call(port, f"/api/session/{sid}")[1])
+        seg = d["segments"][0]
+        _call(port, f"/api/session/{sid}/segment", {"index": 0, "text": seg["text"] + " The deprecation charge applies."})
+        r = json.loads(_call(port, base)[1])
+        assert r["have_slides"] and r["items"][0]["word"] == "deprecation" and r["items"][0]["suggestion"] == "depreciation"
+        assert json.loads(_call(port, base, {"word": "deprecation", "suggestion": "depreciation"})[1])["changed"] == 1
+        assert projects.Project("Leases").corrections.get("deprecation") == "depreciation"  # fixed automatically next time
+        assert json.loads(_call(port, base)[1])["items"] == []
+    finally:
+        httpd.shutdown()
