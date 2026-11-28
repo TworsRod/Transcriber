@@ -47,7 +47,7 @@
 html, body { height: 100%; }
 body {
   margin: 0; background: var(--paper); color: var(--ink);
-  font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
+  font: .9375rem/1.5 var(--sans); -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3 { line-height: 1.25; margin: 0; }
 p { margin: 0 0 .75em; }
@@ -253,3 +253,14 @@ summary { cursor: pointer; font-weight: 600; }
 .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .star { color: var(--accent); font-weight: 700; }
 .livebar { flex-wrap: wrap; }
+
+/* display options (Settings > Display) */
+html[data-text="large"] { font-size: 19px; }
+html[data-text="xlarge"] { font-size: 22px; }
+html[data-contrast="high"] { --muted: #2b3833; --line: #7d8a84; --accent: #0f4d3b; --rec: #a8201a; --accent-soft: #cfe6dc; }
+@media (prefers-color-scheme: dark) { html[data-contrast="high"]:not([data-theme="light"]) { --muted: #d4ddd8; --line: #7f8e87; --accent: #8ae0c0; --rec: #ff8a82; --accent-soft: #254238; } }
+html[data-contrast="high"][data-theme="dark"] { --muted: #d4ddd8; --line: #7f8e87; --accent: #8ae0c0; --rec: #ff8a82; --accent-soft: #254238; }
+html[data-contrast="high"] .btn, html[data-contrast="high"] .search, html[data-contrast="high"] .input { border-color: var(--muted); }
+.onboard { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; margin-top: 26px; max-width: 34rem; display: grid; gap: 8px; }
+.onboard h2 { font-size: 1.05rem; }
+.onboard ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }

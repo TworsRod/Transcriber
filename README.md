@@ -80,6 +80,8 @@ The speech model is picked automatically for your computer. If text lags, Settin
 
 **Accuracy:** More > Improve transcript re-listens to the saved audio with a bigger model after the lecture. Double-click any transcript line to fix a word; the app remembers the fix for that module and corrects it automatically next time. Settings has a Singapore English (Singlish) preset and a Reduce background noise option.
 
+**Settings extras:** the notes-AI box now suggests the best model for your memory and downloads it in one click. Display has text size, colours and high contrast. You can back up your notes to a folder (OneDrive, iCloud Drive, USB) automatically after each recording. First launch shows a short Getting ready checklist.
+
 **Add a recording or transcript:** the links under the Start button transcribe an audio/video file (mp3, m4a, wav, mp4, mov...) or add a text/Word/PDF transcript to your notes.
 
 **Updating:** Settings > Check for updates > Update now, then quit and reopen. Your notes are never touched. (Needs the GitHub project to be public. If it's private, download the ZIP again, extract it over the old folder and run `install_windows.bat` / `install_mac.command`.)

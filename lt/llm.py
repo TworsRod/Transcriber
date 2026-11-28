@@ -236,3 +236,23 @@ def deadlines(text, today, model):
         if isinstance(it, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(it.get("date", ""))) and it.get("title"):
             out.append((str(it["title"])[:120], it["date"]))
     return out
+
+
+def pull(model, progress=lambda m: None):
+    """Download an AI model through Ollama, reporting percent as it goes."""
+    body = json.dumps({"model": model, "stream": True}).encode()
+    req = urllib.request.Request(f"{config.OLLAMA_URL}/api/pull", body, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=3600) as r:
+            for line in r:
+                if not line.strip():
+                    continue
+                d = json.loads(line)
+                if d.get("error"):
+                    raise OllamaError(d["error"])
+                if d.get("total"):
+                    progress(f"Downloading {model}... {int(100 * d.get('completed', 0) / d['total'])}%")
+                else:
+                    progress(f"{model}: {d.get('status', '')}")
+    except urllib.error.URLError as e:
+        raise OllamaError("Ollama isn't running. Open the Ollama app, then try again.") from e

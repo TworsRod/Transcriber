@@ -236,3 +236,21 @@ def test_noise_corrections_and_polish(tmp_path, monkeypatch):
     monkeypatch.setattr(importer, "load_model", lambda name, progress=None: fakes.Model())
     n = importer.repolish(s, "small", "en", "", lambda m: None)
     assert n >= 1 and (s.folder / "segments_before_polish.json").exists() and s.meta["polished_with"] == "small"
+
+
+def test_backup_and_model_choice(tmp_path):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import fakes
+    from lt import backup, power
+    src, dest = tmp_path / "notes", tmp_path / "usb"
+    fakes.install(src, pace=0.001)
+    n = backup.run(dest, src)
+    assert n > 10 and (dest / "Live Transcriber backup" / "settings.json").exists() is False
+    assert backup.run(dest, src) == 0           # nothing changed, nothing copied
+    s = store.list_sessions(src)[0]; s.write_text("notes.md", "changed"); assert backup.run(dest, src) == 1
+    try:
+        backup.run(src / "inside", src); assert False
+    except ValueError:
+        pass
+    assert [power.recommended_notes_model(g) for g in (4, 8, 16, 64)] == ["llama3.2:1b", "llama3.2:3b", "qwen2.5:7b", "qwen2.5:14b"]

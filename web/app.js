@@ -115,6 +115,8 @@ function onJob(j) {
     if (j.error) fail(new Error(j.error));
     if (j.kind === "update" && !j.error) toast(j.result === "updated" ? "Updated. Close this window and open Live Transcriber again to use the new version." : "You already have the latest version.", "info", 12000);
     if (N && j.session === N.id) { N.streaming = false; reloadNote().then(paintAll); }
+    if (j.kind === "pull" && !j.error) { toast(`${j.result} is ready and now used for notes.`, "info", 8000); loadState(); }
+    if (j.kind === "backup" && !j.error) toast(`Backed up (${j.result} files copied).`, "info", 2500);
     if (j.kind === "terms") { if (location.hash === "#/modules") route(true); }
     setTimeout(() => { delete S.jobs[j.id]; paintJobs(); }, 600);
   }
@@ -122,7 +124,12 @@ function onJob(j) {
 const debouncedReload = debounce(() => reloadNote().then(() => { paintTranscript(); paintBar(); }), 1500);
 
 /* ---------- loading */
-async function loadState() { S.state = await api("/api/state"); if (S.state.recovered.length) toast("A recording was cut short last time. The audio and text up to that point are saved in your notes.", "info", 12000); S.recordingId = S.state.recording; S.started = S.state.started || 0; paintBanner(); paintPill(); }
+function applyDisplay(s) {
+  const r = document.documentElement;
+  r.dataset.text = s.ui_text || "normal"; if (s.ui_contrast) r.dataset.contrast = "high"; else delete r.dataset.contrast;
+  if (s.ui_theme === "light" || s.ui_theme === "dark") r.dataset.theme = s.ui_theme; else delete r.dataset.theme;
+}
+async function loadState() { S.state = await api("/api/state"); applyDisplay(S.state.settings); if (S.state.recovered.length) toast("A recording was cut short last time. The audio and text up to that point are saved in your notes.", "info", 12000); S.recordingId = S.state.recording; S.started = S.state.started || 0; paintBanner(); paintPill(); }
 async function loadSessions() {
   try { const r = await api("/api/sessions"); S.sessions = r.sessions; S.recordingId = r.recording; paintRail(); paintPill(); } catch (e) { /* the rail just stays as it was */ }
 }
@@ -204,6 +211,7 @@ function homeView() {
       <div class="field"><label for="module">Module (optional)</label><input id="module" type="text" list="modules-list" placeholder="e.g. ACC201" autocomplete="off"><datalist id="modules-list">${(st.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
       <span class="hint">Filing it under a module lets the app use that module's slides to spell things right.</span></div>
     </div>`}
+    <div id="onboard"></div>
     <p class="hint" style="margin-top:14px">Only record where it's allowed, and tell people on calls. The red dot and the window title show whenever it's listening.</p>
     <p class="add-file">Already have a recording? <label class="btn-text" style="cursor:pointer">Add a recording<input type="file" id="f-audio" hidden accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov,.mkv,.webm"></label>
       or <label class="btn-text" style="cursor:pointer">add a transcript<input type="file" id="f-text" hidden accept=".txt,.md,.docx,.pdf"></label></p>
@@ -228,8 +236,21 @@ function homeView() {
       S.recordingId = r.id; S.status = S.status || "Getting ready..."; location.hash = "#/n/" + encodeURIComponent(r.id);
     } catch (e) { fail(e); b.disabled = false; $("#go-label").textContent = "Start recording"; }
   };
+  if (!s.onboarded) onboarding();
   $("#f-audio").onchange = (e) => addFile(e.target.files[0], "audio");
   $("#f-text").onchange = (e) => addFile(e.target.files[0], "text");
+}
+async function onboarding() {
+  const el = $("#onboard"); if (!el) return;
+  let h; try { h = await api("/api/health"); } catch (e) { return; }
+  const rows = [
+    [h.mics > 0, "Microphone", h.mics > 0 ? "Found." : "None found. Plug one in or allow microphone access."],
+    [h.ai === "ok", "Notes AI", h.ai === "ok" ? `Ready (${h.model}).` : h.ai === "down" ? "Ollama isn't running. Install it from ollama.com, open it, then come back. Recordings still work without it." : `Ollama is running, but ${h.model} isn't downloaded. Pick one in Settings > Notes.`],
+    [true, "Speech model", "Downloads by itself the first time you record, so the first start takes a few minutes."],
+  ];
+  el.innerHTML = `<section class="onboard" aria-label="Getting ready"><h2>Getting ready</h2><ul>${rows.map(([ok, n, t]) => `<li><strong>${n}:</strong> ${ok ? "OK" : "Needs attention"}. ${esc(t)}</li>`).join("")}</ul>
+    <div class="row"><a class="btn" href="#/settings">Open Settings</a><button class="btn-text" id="ob-done" type="button">Got it, hide this</button></div></section>`;
+  $("#ob-done").onclick = () => api("/api/settings", { body: { onboarded: true } }).then((r) => { S.state.settings = r.settings; el.innerHTML = ""; }).catch(fail);
 }
 async function addFile(file, kind) {
   if (!file) return;
@@ -567,11 +588,20 @@ function settingsView() {
     <label class="check"><input type="checkbox" id="reduce_noise" ${s.reduce_noise ? "checked" : ""}><span>Reduce background noise<small>Turns down steady hum and fans before listening. Try it in noisy rooms. Uses a little more processing.</small></span></label>
     <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to this.</span></div>
   </section>
+  <section class="section"><h2>Display</h2>
+    <div class="field"><label for="ui_text">Text size</label>${sel("ui_text", [["normal", "Normal"], ["large", "Large"], ["xlarge", "Extra large"]], s.ui_text || "normal")}</div>
+    <div class="field"><label for="ui_theme">Colours</label>${sel("ui_theme", [["auto", "Match my computer"], ["light", "Light"], ["dark", "Dark"]], s.ui_theme || "auto")}</div>
+    <label class="check"><input type="checkbox" id="ui_contrast" ${s.ui_contrast ? "checked" : ""}><span>High contrast<small>Darker text and stronger outlines.</small></span></label>
+  </section>
   <section class="section"><h2>Notes</h2>
     <div class="field"><label for="template">Default note style</label>${sel("template", Object.entries(st.templates), s.template)}<span class="hint">Lecture adds likely exam points. Meeting lists decisions and action items. You can change it per note.</span></div>
     <label class="check"><input type="checkbox" id="auto_notes" ${s.auto_notes !== false ? "checked" : ""}><span>Write notes when I stop recording<small>Needs the AI helper (Ollama) running.</small></span></label>
     <div class="field"><label for="live_notes_min">Also write notes while recording</label>${sel("live_notes_min", [[0, "Off"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [15, "Every 15 minutes"]], s.live_notes_min)}<span class="hint">Needs a fairly fast computer, because the AI runs while it's listening.</span></div>
-    <div class="field"><label for="notes_model">AI model for notes</label><input id="notes_model" type="text" value="${esc(s.notes_model)}"><span class="hint">With 16 GB of memory or more, qwen2.5:7b gives better notes. Install it first with: ollama pull qwen2.5:7b</span></div>
+    <div class="field"><label for="notes_model">AI model for notes</label><input id="notes_model" type="text" value="${esc(s.notes_model)}" list="ai-installed"><datalist id="ai-installed"></datalist><span class="hint" id="ai-hint">Checking your computer...</span>
+      <div class="row"><button class="btn" id="ai-pull" type="button" hidden>Download and use</button></div></div>
+    <div class="field"><label for="backup_dir">Back up my notes to a folder</label><input id="backup_dir" type="text" value="${esc(s.backup_dir || "")}" placeholder="e.g. C:\\Users\\you\\OneDrive\\Backups" autocomplete="off">
+      <span class="hint" id="bk-hint">Copies new and changed notes, audio and slides after each recording. Leave empty to turn off.</span><div class="row" id="bk-sugg"></div>
+      <div class="row"><button class="btn" id="bk-now" type="button">Back up now</button></div></div>
   </section>
   <section class="section"><h2>Accuracy and speed</h2>
     <label class="check"><input type="checkbox" id="battery_saver" ${s.battery_saver !== false ? "checked" : ""}><span>Go easy on the battery<small>When unplugged, live typing updates less often.</small></span></label>
@@ -596,8 +626,8 @@ function settingsView() {
     <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p></section>
   <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
-  ["language", "notes_model", "whisper_model", "glossary", "template", "accent"].forEach((k) => save(k, (el) => el.value));
-  ["live_typing", "translate_to_en", "auto_notes", "battery_saver", "reduce_noise"].forEach((k) => save(k, (el) => el.checked));
+  ["language", "notes_model", "whisper_model", "glossary", "template", "accent", "backup_dir", "ui_text", "ui_theme"].forEach((k) => save(k, (el) => el.value));
+  ["live_typing", "translate_to_en", "auto_notes", "battery_saver", "reduce_noise", "ui_contrast"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
   const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});
@@ -606,6 +636,17 @@ function settingsView() {
   $("#wipe").onclick = () => api("/api/wipe", { body: { confirm: $("#wipe-word").value.trim() } }).then(() => { toast("Everything deleted."); $("#wipe-word").value = ""; usage(); loadSessions(); }).catch(fail);
   $("#selftest").onclick = async () => { const b = $("#selftest"), o = $("#selftest-out"); b.disabled = true; o.innerHTML = `<li class="hint">Checking... the speed test can take a minute the first time.</li>`;
     try { const r = await api("/api/selftest", { body: {} }); o.innerHTML = r.results.map((x) => `<li><span><strong>${esc(x.name)}:</strong> ${x.ok ? "OK" : "Needs attention"}. ${esc(x.text)}</span></li>`).join(""); } catch (e) { o.innerHTML = ""; fail(e); } b.disabled = false; };
+  applyDisplay(s);
+  ["ui_text", "ui_theme"].forEach((k) => { $("#" + k).addEventListener("change", (e) => applyDisplay({ ...S.state.settings, [k]: e.target.value })); });
+  $("#ui_contrast").addEventListener("change", (e) => applyDisplay({ ...S.state.settings, ui_contrast: e.target.checked }));
+  api("/api/ai").then((a) => {
+    $("#ai-installed").innerHTML = a.installed.map((m) => `<option value="${esc(m)}">`).join("");
+    const have = a.installed.some((m) => m === a.recommended || m.split(":")[0] === a.recommended);
+    $("#ai-hint").textContent = !a.running ? "Ollama isn't running. Open the Ollama app to see and download models." : `This computer has about ${a.ram || "?"} GB of memory. Best fit: ${a.recommended}${have ? " (already downloaded)." : "."}`;
+    if (a.running && !have) { const b = $("#ai-pull"); b.hidden = false; b.textContent = `Download ${a.recommended} and use it`; b.onclick = () => api("/api/ai/pull", { body: { model: a.recommended } }).then(() => { b.disabled = true; toast("Downloading. This can take several minutes. You can keep using the app.", "info", 6000); }).catch(fail); }
+  }).catch(() => {});
+  api("/api/backup/folders").then((r) => { $("#bk-sugg").innerHTML = r.folders.map((f) => `<button class="btn-text" data-f="${esc(f)}" type="button">Use ${esc(f)}</button>`).join(""); document.querySelectorAll("#bk-sugg [data-f]").forEach((b) => b.onclick = () => { $("#backup_dir").value = b.dataset.f; $("#backup_dir").dispatchEvent(new Event("change")); }); }).catch(() => {});
+  $("#bk-now").onclick = () => api("/api/backup", { body: {} }).then(() => toast("Backing up...", "info", 2000)).catch(fail);
   $("#open-data").onclick = () => api("/api/open-data-folder", { body: {} }).catch(fail);
   $("#quit").onclick = () => api("/api/quit", { body: {} }).then(() => { document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Live Transcriber has quit. You can close this window.</p>`; }).catch(fail);
   $("#chk").onclick = async () => { $("#upd-msg").textContent = "Checking..."; try { const r = await api("/api/update/check", { body: {} }); S.state.update = r.newer ? r.version : null; paintBanner(); $("#upd-msg").textContent = r.newer ? `Version ${r.version} is ready.` : "You're up to date."; $("#upd2").hidden = !r.newer; } catch (e) { $("#upd-msg").textContent = e.message; } };

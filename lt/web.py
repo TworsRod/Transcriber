@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import config, exporters, llm, maintenance, projects, rag, store, trash
+from . import backup, config, exporters, llm, maintenance, projects, rag, store, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
@@ -146,6 +146,17 @@ class AppState:
             self.hub.publish("sessions")
         self.hub.publish("job", **job)
         threading.Thread(target=run, daemon=True).start()
+        return job
+
+    def backup_now(self, quiet=True):
+        dest = (self.settings.get("backup_dir") or "").strip()
+        if not dest:
+            return None
+
+        def fn(progress):
+            progress("Backing up...")
+            return backup.run(dest)
+        job = self.start_job("backup", "", fn)
         return job
 
     def busy_with(self, sid, kind):
@@ -296,6 +307,8 @@ class AppState:
             self.hub.publish("sessions")
             if sess.segments and self.settings.get("auto_notes", True):
                 self.make_notes(sid, quiet=True)
+            else:
+                self.backup_now()
         threading.Thread(target=go, daemon=True).start()
         return sid
 
@@ -331,6 +344,7 @@ class AppState:
             notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine,
                                    on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
             sess.save_notes(notes + "\n", force=True)
+            self.backup_now()
             return "ok"
         return self.start_job("notes", sid, fn)
 
@@ -611,6 +625,39 @@ class Handler(BaseHTTPRequestHandler):
             job = a.start_job("update", "", lambda progress: "updated" if updater.apply_update(progress=progress)
                               else "same")
             return self._json(job)
+        if parts == ["backup"] and m == "POST":
+            if not (a.settings.get("backup_dir") or "").strip():
+                raise ApiError("Choose a backup folder first.")
+            return self._json(a.backup_now())
+        if parts == ["backup", "folders"] and m == "GET":
+            return self._json({"folders": backup.suggestions()})
+        if parts == ["health"] and m == "GET":
+            c, mi = a.devices()
+            try:
+                have = llm.models()
+                ai = "ok" if any(h == a.notes_model() or h.split(":")[0] == a.notes_model() for h in have) else "missing"
+            except llm.OllamaError:
+                have, ai = [], "down"
+            return self._json({"mics": len(mi), "computer": len(c), "ai": ai, "model": a.notes_model()})
+        if parts == ["ai"] and m == "GET":
+            from . import power
+            try:
+                installed, running = llm.models(), True
+            except llm.OllamaError:
+                installed, running = [], False
+            return self._json({"installed": installed, "running": running, "ram": power.ram_gb(),
+                               "recommended": power.recommended_notes_model()})
+        if parts == ["ai", "pull"] and m == "POST":
+            model = (self._body_json().get("model") or "").strip()
+            if not re.fullmatch(r"[\w.\-:/]+", model):
+                raise ApiError("That isn't a model name.")
+
+            def fn(progress):
+                llm.pull(model, progress)
+                a.settings["notes_model"] = model
+                a.save_settings()
+                return model
+            return self._json(a.start_job("pull", "", fn))
         if parts == ["selftest"] and m == "POST":
             if a.recording:
                 raise ApiError("Stop recording first, then test your setup.")
