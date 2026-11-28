@@ -36,4 +36,5 @@ def import_file(path, session, model_name, language, translate, glossary, progre
             session.add_segment(seg.start, seg.end, text, source="File")
             n += 1
         progress(f"Transcribing... {int(100 * min(seg.end / duration, 1))}%")
+    session.save()
     return n

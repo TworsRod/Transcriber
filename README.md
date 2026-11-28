@@ -3,6 +3,7 @@
 Free, private, works offline. Nothing leaves your computer and nothing needs a subscription.
 
 **What it does**
+- Notes-first, minimal window: one Start button, notes write themselves when you stop
 - Live transcription of your microphone (lectures) and/or computer audio (Zoom, Teams, videos), with timestamps. Words appear greyed as they're spoken, like live typing, then settle into the finished sentence
 - Course materials per module: add the lecturer's slides/PDFs/Word files so names and jargon are spelled correctly, and notes and answers use them
 - Saves the audio too: click any line in a transcript to replay it from that point
@@ -55,33 +56,23 @@ Windows needs nothing extra. The microphone works on both (allow microphone acce
 
 ## Using it
 
-**Record tab**
-1. Tick **Computer audio**, **Microphone**, or both. Type the **Module** (e.g. ACC201) so it's filed properly.
-2. Press **Start**. Text appears after each pause in speech. Press **Stop** when done: the session opens in the Library.
-3. Optional: **Live notes** (every 5/10/15 min) writes short notes while you record. It needs a fairly fast computer because the AI runs at the same time as the transcriber.
-4. **Import audio/video file...** transcribes an existing recording (mp3, m4a, wav, mp4, mov...). Long files take a while.
+Open **Live Transcriber** from your Desktop. It opens in its own clean window (using Edge or Chrome that's already on your computer; any other browser works too). Closing the window quits the app.
 
-**Live typing:** while you speak, the words heard so far appear greyed and "type out", then the finished sentence replaces them. It re-listens about once a second, which costs extra processing. On a slower computer use `base` or `tiny`, or untick "Live typing": the app also switches it off by itself if it can't keep up, and sentences still appear as before.
+1. Press **Start recording**. Under the button it says what it will listen to (microphone by default). Press **Change** to add **Computer audio** (Zoom, Teams, videos) or to file the note under a **Module**.
+2. Words appear greyed as they're spoken, then settle into sentences in the **Transcript** tab.
+3. Press **Stop**. The notes write themselves (needs Ollama) and stream onto the page.
+4. Click a time in the transcript to replay the audio from that point.
 
-**Course materials tab (optional):** type the module name (the same one you use when recording, e.g. ACC201), press **Add files...** and pick the slides, PDFs, Word or PowerPoint files (scanned PDFs that are only pictures can't be read). The app finds the key terms on your computer and you can edit the list or press **Find more terms with AI** (needs Ollama). From then on, recordings for that module use those terms to spell things correctly, **Make notes** uses them too, and **Ask your lectures** can quote the slides as well as your transcripts.
+Each note has **Notes** and **Transcript** tabs, plus **Write notes / Rewrite notes**, **Edit**, **Share** (Word, PDF, Markdown for Notion, copy) and **More** (Translate, Label speakers, Delete). **Ask about this note** at the bottom answers from your transcripts. **Ask your notes** (bottom left) searches everything. **Modules** is where you add a lecturer's slides so names and jargon are spelled right. **Settings** holds everything else: language, speech model, AI model, live notes, updates, help.
 
-**Library tab**
-- Pick a session on the left. Search box = search every transcript.
-- **Make notes**, then edit them in the Notes tab if you like (they save automatically).
-- **Translate** turns the notes (or the transcript if there are no notes yet) into another language.
-- **Export** to Word, PDF or Markdown. Notion: choose Markdown, then in Notion use Import > Markdown.
-- Click any line of a transcript to hear it again from there (needs the audio saved; every session recorded here has it).
+The speech model is picked automatically for your computer. If text lags, Settings > Accuracy and speed > choose `base` or `tiny`; for more accuracy on a strong computer try `turbo`.
 
-**Speaker labels:** open a session and press **Label speakers**. It listens to the saved audio and tags each line "Speaker 1", "Speaker 2"... (first time it downloads about 35 MB, no account needed). Type how many people spoke if you know (it's more accurate), then rename "Speaker 1" to a real name. It works best with clear, separate voices; if two people talk over each other, or one line contains both voices, it picks the main speaker.
+**Add a recording or transcript:** the links under the Start button transcribe an audio/video file (mp3, m4a, wav, mp4, mov...) or add a text/Word/PDF transcript to your notes.
 
-**Ask your lectures tab**: type a question, choose one session or all, press Ask. Answers list which session and time they came from.
-
-**Accuracy/speed:** `small` is the default. If it mishears words try `turbo` (or `distil-large-v3`, English only): more accurate but needs a stronger computer and downloads 1-1.5 GB. If the text lags, use `base` or `tiny`. Speaking clearly and keeping the mic close helps more than any setting. Type names/jargon into **Course terms** to get them spelled right more often.
-
-**Updating:** if the app shows "A new version is available", press **Update now**, then close and reopen the app. Your recordings are never touched. (Updates need the project page on GitHub to be public. If it's private, download the ZIP again instead.)
+**Updating:** Settings > Check for updates > Update now, then quit and reopen. Your notes are never touched. (Needs the GitHub project to be public. If it's private, download the ZIP again, extract it over the old folder and run `install_windows.bat` / `install_mac.command`.)
 
 ## Where is my data?
-Click **Where is my data?** or **Open data folder** at the bottom of the app. Everything stays on your computer:
+Settings > Your data shows this and opens the folder. Everything stays on your computer:
 
 | What | Windows | Mac |
 |---|---|---|

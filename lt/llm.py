@@ -70,15 +70,31 @@ def check_model(model):
         raise OllamaError(f"The AI model '{model}' isn't downloaded yet. In Terminal/Command Prompt run:  ollama pull {model}")
 
 
-def generate(model, prompt, timeout=1800):
-    body = json.dumps({"model": model, "prompt": prompt, "stream": False,
-                       "options": {"temperature": 0.2, "num_ctx": 8192}}).encode()
+def generate(model, prompt, timeout=1800, on_token=None, max_tokens=None, should_cancel=None):
+    """Ask the local AI. Streams, so words can show up as they're written."""
+    opts = {"temperature": 0.2, "num_ctx": 8192}
+    if max_tokens:
+        opts["num_predict"] = max_tokens
+    # keep_alive: the model stays loaded between requests, so the next one starts at once
+    body = json.dumps({"model": model, "prompt": prompt, "stream": True,
+                       "keep_alive": "30m", "options": opts}).encode()
     req = urllib.request.Request(f"{config.OLLAMA_URL}/api/generate", body, {"Content-Type": "application/json"})
+    out = []
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)["response"].strip()
+            for line in r:
+                if should_cancel and should_cancel():
+                    break
+                if not line.strip():
+                    continue
+                piece = json.loads(line).get("response", "")
+                if piece:
+                    out.append(piece)
+                    if on_token:
+                        on_token(piece)
     except urllib.error.URLError as e:
         raise OllamaError(f"Couldn't reach Ollama: {e}") from e
+    return "".join(out).strip()
 
 
 def split_words(text, size=2500):
@@ -108,26 +124,32 @@ def terms_block(terms):
             "do not add them if they were not discussed): " + ", ".join(terms[:80]) + "\n\n")
 
 
-def make_notes(transcript, model, progress=lambda m: None, terms=None):
+def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=None):
     parts = split_words(transcript)
     out = []
     for i, part in enumerate(parts, 1):
         progress(f"Writing notes... part {i} of {len(parts)}")
-        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms)))
-        out.append(notes if len(parts) == 1 else f"# Part {i}\n\n{notes}")
+        head = "" if len(parts) == 1 else f"# Part {i}\n\n"
+        if on_token and head:
+            on_token(("\n\n" if i > 1 else "") + head)
+        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms)), on_token=on_token)
+        out.append(head + notes)
     return "\n\n".join(out)
 
 
 def rolling_notes(text, model):
-    return generate(model, ROLLING_PROMPT.format(text=text))
+    return generate(model, ROLLING_PROMPT.format(text=text), max_tokens=400)
 
 
-def translate(text, language, model, progress=lambda m: None):
+def translate(text, language, model, progress=lambda m: None, on_token=None):
     parts = split_lines(text)
     out = []
     for i, part in enumerate(parts, 1):
         progress(f"Translating... part {i} of {len(parts)}")
-        out.append(generate(model, TRANSLATE_PROMPT.format(language=language, text=part)) if part.strip() else part)
+        if on_token and i > 1:
+            on_token("\n")
+        out.append(generate(model, TRANSLATE_PROMPT.format(language=language, text=part), on_token=on_token)
+                   if part.strip() else part)
     return "\n".join(out)
 
 

@@ -3,6 +3,7 @@ import os
 import queue
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -21,10 +22,54 @@ LANGUAGES = {
 }
 
 
+def auto_model():
+    """Pick a speech model that keeps up on this computer (the user never has to choose)."""
+    cores = os.cpu_count() or 4
+    return "small" if cores >= 6 else "base"
+
+
+def resolve_model(name):
+    return auto_model() if name in (None, "", "auto") else name
+
+
+_model_lock = threading.Lock()
+_model_cache = {"name": None, "model": None}
+
+
 def load_model(name, progress=lambda m: None):
-    progress(f"Loading speech model '{name}' (first time it downloads)...")
-    from faster_whisper import WhisperModel
-    return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=min(8, os.cpu_count() or 4))
+    """Load the speech model once and keep it, so the second recording starts instantly."""
+    name = resolve_model(name)
+    with _model_lock:
+        if _model_cache["name"] == name and _model_cache["model"] is not None:
+            return _model_cache["model"]
+        progress(f"Getting the speech model ready ({name})... the first time it downloads.")
+        from faster_whisper import WhisperModel
+        _model_cache["model"] = None  # free the old one before loading the new one
+        _model_cache["model"] = WhisperModel(name, device="cpu", compute_type="int8",
+                                             cpu_threads=min(8, os.cpu_count() or 4))
+        _model_cache["name"] = name
+        return _model_cache["model"]
+
+
+def model_downloaded(name):
+    """True if the speech model is already on this computer (so warming it up won't start a big download)."""
+    name = resolve_model(name)
+    folder = {"turbo": "faster-whisper-large-v3-turbo", "distil-large-v3": "faster-distil-whisper-large-v3"}.get(
+        name, f"faster-whisper-{name}")
+    hub = Path.home() / ".cache" / "huggingface" / "hub"
+    return any((hub / f"models--{org}--{folder}").exists() for org in ("Systran", "mobiuslabs", "deepdml"))
+
+
+def preload(name, progress=lambda m: None):
+    """Warm the model in the background while the app opens (only if it's already downloaded)."""
+    if not model_downloaded(name):
+        return
+    def run():
+        try:
+            load_model(name, progress)
+        except Exception:
+            pass  # a real error is shown when the user presses Record
+    threading.Thread(target=run, daemon=True).start()
 
 
 def prepare_chunk(chunk):
@@ -48,6 +93,7 @@ class Engine:
         self.pending = {}             # label -> (start, audio snapshot), newest only
         self.final_end = {}           # label -> time up to which text is already final
         self.slow_hits = 0
+        self.partial_gap = self.PARTIAL_EVERY   # adapts to how fast this computer is
         self.lock = threading.Lock()
         self.stop_flag = threading.Event()
         self.threads = []
@@ -79,6 +125,9 @@ class Engine:
             self.threads.append(c)
         self.on_status("Listening...")
 
+    def set_glossary(self, glossary):
+        self.glossary = (glossary or "").strip()
+
     def stop(self):
         self.stop_flag.set()
         for t in self.threads:
@@ -92,6 +141,7 @@ class Engine:
         seg = audio.Segmenter()
         writer = audio.open_wav_writer(self.parts[label])
         last_partial = time.time()
+        last_len = 0
         try:
             with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=SAMPLE_RATE // 4) as rec:
                 while not self.stop_flag.is_set():
@@ -101,17 +151,21 @@ class Engine:
                     got = seg.feed(block)
                     if seg.flushed:
                         seg.flushed = False
+                        last_len = 0
                         with self.lock:
                             self.final_end[label] = seg.consumed / SAMPLE_RATE
                             self.pending.pop(label, None)
                     if got is not None:
                         self.chunks.put((label, got[0], got[1]))
-                    elif self.partials and time.time() - last_partial >= self.PARTIAL_EVERY:
+                    elif self.partials and time.time() - last_partial >= self.partial_gap:
                         last_partial = time.time()
-                        snap = seg.peek()
-                        if snap is not None:
-                            with self.lock:
-                                self.pending[label] = snap
+                        # only re-listen when there is at least half a second of new speech
+                        if len(seg.buf) - last_len >= SAMPLE_RATE // 2:
+                            snap = seg.peek()
+                            if snap is not None:
+                                last_len = len(seg.buf)
+                                with self.lock:
+                                    self.pending[label] = snap
                 got = seg.flush()
                 if got is not None:
                     self.chunks.put((label, got[0], got[1]))
@@ -137,9 +191,11 @@ class Engine:
             prepare_chunk(chunk), language=self.language,
             task="translate" if self.translate else "transcribe",
             vad_filter=True, beam_size=1, initial_prompt=self._prompt(label),
-            condition_on_previous_text=False)
+            condition_on_previous_text=False, without_timestamps=True, temperature=0.0)
         text = " ".join(s.text.strip() for s in segments).strip()
         took = time.time() - t0
+        # back off when slow, so live typing never starves the real transcription
+        self.partial_gap = min(4.0, max(self.PARTIAL_EVERY, took * 1.5))
         self.slow_hits = self.slow_hits + 1 if took > self.SLOW_PARTIAL else 0
         if self.slow_hits >= 3:
             self.partials = False

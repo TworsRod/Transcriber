@@ -19,7 +19,7 @@ def app_version():
 
 
 DEFAULT_SETTINGS = {
-    "whisper_model": "small",
+    "whisper_model": "auto",
     "language": "English",
     "notes_model": "llama3.2:3b",
     "module": "",
@@ -28,7 +28,8 @@ DEFAULT_SETTINGS = {
     "live_typing": True,
     "live_notes_min": 0,
     "use_computer": True,
-    "use_mic": False,
+    "use_mic": True,
+    "auto_notes": True,
 }
 
 
