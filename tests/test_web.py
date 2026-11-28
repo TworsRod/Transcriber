@@ -266,3 +266,46 @@ def test_restart_after_update(tmp_path):
         assert state.quit_event.is_set()
     finally:
         httpd.shutdown()
+
+
+
+def test_optional_addons_are_offered_not_crashed(tmp_path, monkeypatch):
+    """A missing add-on gives a plain 409 with 'needs', and installing it goes through the job queue."""
+    from lt import extras, gpu
+    fakes.install(tmp_path, pace=0.002)
+    real = extras.have
+    gone = {"docx"}
+    monkeypatch.setattr(extras, "have", lambda f: False if f in gone else real(f))
+    ran = []
+
+    def fake_pip(args, progress, label):
+        ran.append(args)
+        gone.discard("docx")
+        return True
+    monkeypatch.setattr(gpu, "_pip_run", fake_pip)
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    try:
+        _, b = _call(port, "/api/extras")
+        info = json.loads(b)
+        assert info["docx"]["installed"] is False and info["youtube"]["label"]
+        sid = json.loads(_call(port, "/api/sessions")[1])["sessions"][0]["id"]
+        try:
+            _call(port, f"/api/session/{sid}/export?fmt=docx")
+            assert False
+        except urllib.error.HTTPError as e:
+            body = json.loads(e.read())
+            assert e.code == 409 and body["needs"] == "docx" and "Install" in body["error"]
+        _call(port, "/api/extras/install", {"feature": "docx"})
+        for _ in range(100):
+            if ran:
+                break
+            time.sleep(0.05)
+        assert ran and ran[0][:2] == ["install", "python-docx"]
+        time.sleep(0.3)
+        st, data = _call(port, f"/api/session/{sid}/export?fmt=docx")
+        assert st == 200 and data[:2] == b"PK"
+    finally:
+        httpd.shutdown()

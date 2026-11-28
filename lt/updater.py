@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import config
 
-SKIP_DIRS = {".git", ".venv", "__pycache__", ".github", ".previous"}
+SKIP_DIRS = {".git", ".venv", "python", "__pycache__", ".github", ".previous"}
 # Launcher scripts may be running right now, so existing ones are never overwritten.
 KEEP_EXISTING_EXT = {".bat", ".command"}
 

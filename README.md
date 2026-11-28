@@ -23,6 +23,12 @@ Everything is saved in the `TranscribeNotes` folder in your home folder (one sub
 ## Get the files right (important)
 Download the **whole project as one ZIP** (GitHub: green **Code** button > **Download ZIP**), then **right-click the ZIP > Extract All** (Mac: double-click it). Run everything from inside the extracted folder (the one that contains `app.py`). Don't copy the `.bat` files out on their own.
 
+## Easiest way: the ready-to-run download
+
+On the project's **Releases** page (right-hand side of the GitHub page), download `LiveTranscriber-...-windows.zip` (or `-mac.zip` for Macs with an Apple chip), unzip it and double-click **Live Transcriber.bat** (Mac: **Live Transcriber.command**). It brings its own Python, so there's nothing else to install. Updating from inside the app works the same as below.
+
+Extra features (Word/PDF/PowerPoint export, speaker labels, YouTube links, phone mic, slide capture and so on) are small free downloads that the app offers the first time you use them. They go inside the app's folder only.
+
 ## One-time setup
 
 ### 1. Python 3.12 (64-bit)

@@ -1,17 +1,6 @@
+# Core: what recording, transcribing and notes need. Everything else is downloaded the first time it's used (see lt/extras.py).
 faster-whisper>=1.1.0
 av>=13,<17
 soundcard>=0.4.4
 numpy
-python-docx
-reportlab
-sherpa-onnx
-pypdf
-python-pptx
 send2trash
-yt-dlp
-segno
-cryptography
-pystray
-pillow
-pycaw; sys_platform == "win32"
-pyobjc-framework-Quartz; sys_platform == "darwin"

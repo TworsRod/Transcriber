@@ -36,8 +36,22 @@ async function api(path, opts = {}) {
   try { r = await fetch(path, o); } catch (e) { throw new Error("Lost touch with the app. Close this window and open Live Transcriber again."); }
   let j = {};
   try { j = await r.json(); } catch (e) { /* downloads and empty replies */ }
-  if (!r.ok) throw new Error(j.error || `Something went wrong (${r.status}).`);
+  if (!r.ok) {
+    if (j.needs && !opts._retried && await ensureExtra(j.needs)) return api(path, { ...opts, _retried: true });  // add-on downloaded, so try again
+    throw new Error(j.error || `Something went wrong (${r.status}).`);
+  }
   return j;
+}
+// Optional add-ons are downloaded the first time they're used. Resolves true once the add-on is ready.
+async function ensureExtra(f) {
+  const all = await api("/api/extras");
+  const x = all[f];
+  if (!x || x.installed) return !!x;
+  if (!confirm(`${x.label} needs a small free download (about ${x.size}). It's kept inside the app only. Download it now?`)) return false;
+  toast(`Downloading ${x.label.toLowerCase()}...`, "info", 4000);
+  const done = new Promise((res) => { S.extraWait = res; });
+  try { await api("/api/extras/install", { body: { feature: f } }); } catch (e) { S.extraWait = null; fail(e); return false; }
+  return done;
 }
 function toast(text, level = "info", ms = 6000) {
   const el = document.createElement("div");
@@ -110,7 +124,7 @@ function on(m) {
     case "toast": toast(m.text, m.level === "error" ? "error" : "info"); break;
   }
 }
-const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing", gpu: "Setting up the graphics card", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
+const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {
   const el = $("#running"); if (!el) return;
@@ -145,6 +159,7 @@ function onJob(j) {
     if (j.error) fail(new Error(j.error));
     if (j.kind === "benchmark" && !j.error && S.onBenchmark) S.onBenchmark(j.result);
     if (j.kind === "benchmark" && j.error && S.onBenchmark) S.onBenchmark("The benchmark didn't finish: " + j.error);
+    if (j.kind === "extras") { if (!j.error) toast(j.result, "info", 5000); if (S.extraWait) { S.extraWait(!j.error); S.extraWait = null; } }
     if (j.kind === "gpu") { if (!j.error) toast(j.result, "info", 12000); ["gpu-install", "gpu-remove"].forEach((i) => { const b = $("#" + i); if (b) b.disabled = false; }); if (S.onGpu) S.onGpu(); }
     if (j.kind === "repair") { if (S.onRepair) S.onRepair(); if (!j.error) toast(j.result, "info", 12000); }
     if (j.kind === "update" && !j.error) { toast(j.result === "updated" ? "Updated. Press Restart now at the top to start using the new version." : "You already have the latest version.", "info", 12000); loadState(); }
@@ -266,6 +281,7 @@ function homeView() {
   </section></div>`;
   if (rec) return;
   const mic = $("#use-mic"), comp = $("#use-comp"), mod = $("#module");
+  $("#use-slides").onchange = (e) => { if (e.target.checked) ensureExtra("slides").then((ok) => { if (!ok) e.target.checked = false; }); };
   $("#use-slides").checked = !!s.capture_slides; mic.checked = s.use_mic !== false; comp.checked = !!s.use_computer; mod.value = s.module || "";
   const line = () => {
     const parts = [mic.checked && "your microphone", comp.checked && "computer audio"].filter(Boolean);
@@ -449,8 +465,9 @@ function menuHtml() {
 }
 function bindMenu() {
   const N = S.N;
-  document.querySelectorAll("#menu [data-ex]").forEach((a) => a.onclick = (e) => {
+  document.querySelectorAll("#menu [data-ex]").forEach((a) => a.onclick = async (e) => {
     e.preventDefault(); const inc = $("#inc").checked; N.noTranscript = !inc;
+    if (a.dataset.ex !== "md" && !await ensureExtra(a.dataset.ex)) return;
     location.href = `/api/session/${encodeURIComponent(N.id)}/export?fmt=${a.dataset.ex}&transcript=${inc ? 1 : 0}`; N.menu = null; setTimeout(paintActions, 50);
   });
   const ics = $("#ics"); if (ics) ics.onclick = async () => { N.menu = null; paintActions(); toast("Looking for dates in your notes...", "info", 2500);
@@ -749,6 +766,7 @@ function settingsView() {
   <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
   ["language", "notes_model", "whisper_model", "glossary", "template", "accent", "backup_dir", "ui_text", "ui_theme"].forEach((k) => save(k, (el) => el.value));
+  $("#tray").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("tray").then((ok) => { if (ok) toast("Done. The icon appears next time you open the app.", "info", 6000); else { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   ["live_typing", "translate_to_en", "auto_notes", "auto_chapters", "battery_saver", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";

@@ -107,6 +107,8 @@ def assign_speakers(segments, turns, prefix="Speaker"):
 def label_session(session, num_speakers=None, progress=lambda m: None):
     if not session.has_audio:
         raise ValueError("This session has no saved audio, so speakers can't be worked out.")
+    from . import extras
+    extras.need("speakers")
     seg_model, emb_model = ensure_models(progress)
     samples = read_wav(session.audio_path)
     turns = run_diarization(samples, seg_model, emb_model, num_speakers, progress)

@@ -1,0 +1,14 @@
+-r requirements.txt
+# Optional add-ons. The app downloads each one itself when needed; this file is for tests and for installing everything at once.
+python-docx
+reportlab
+sherpa-onnx
+pypdf
+python-pptx
+yt-dlp
+segno
+cryptography
+pystray
+pillow
+pycaw; sys_platform == "win32"
+pyobjc-framework-Quartz; sys_platform == "darwin"

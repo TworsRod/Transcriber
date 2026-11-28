@@ -121,6 +121,8 @@ class PhoneHub:
     def start(self):
         if self.running:
             return self.url
+        from . import extras
+        extras.need("phone")
         ips = lan_ips()
         if not ips:
             raise RuntimeError("This computer doesn't seem to be on Wi-Fi or a network. Connect it, then try again.")
