@@ -120,7 +120,7 @@ class Engine:
         self.stop_flag.clear()
         self.on_status(f"Loading speech model '{model_name}' (first time downloads it)...")
         from faster_whisper import WhisperModel
-        self.model = WhisperModel(model_name, device="auto", compute_type="int8")
+        self.model = WhisperModel(model_name, device="cpu", compute_type="int8")
         self.language, self.translate = language, translate
         t = threading.Thread(target=self._transcribe_loop, daemon=True)
         t.start()
