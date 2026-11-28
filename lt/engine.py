@@ -76,8 +76,10 @@ def preload(name, progress=lambda m: None):
     threading.Thread(target=run, daemon=True).start()
 
 
-def prepare_chunk(chunk):
+def prepare_chunk(chunk, reduce_noise=False):
     """Quiet mics: scale up so speech is clearly audible to the model."""
+    if reduce_noise:
+        chunk = audio.denoise(chunk)
     peak = float(np.max(np.abs(chunk))) if len(chunk) else 0.0
     if 0.005 < peak < 0.5:
         chunk = chunk * min(0.7 / peak, 12.0)
@@ -119,6 +121,8 @@ class Engine:
         self.model = None
         self.last_text = {}
         self.parts = {}
+        self.reduce_noise = False
+        self.fix = lambda text: text   # learned corrections, set by the app
 
     def start(self, sources, model_name, language, translate, glossary="", partials=True):
         """sources: {label: soundcard device}"""
@@ -225,7 +229,7 @@ class Engine:
     def _do_partial(self, label, start, chunk):
         t0 = time.time()
         segments, _ = self.model.transcribe(
-            prepare_chunk(chunk), language=self.language,
+            prepare_chunk(chunk, self.reduce_noise), language=self.language,
             task="translate" if self.translate else "transcribe",
             vad_filter=True, beam_size=1, initial_prompt=self._prompt(label),
             condition_on_previous_text=False, without_timestamps=True, temperature=0.0)
@@ -258,13 +262,13 @@ class Engine:
                         self.on_status(f"Live typing problem: {e}")
                 continue
             try:
-                chunk = prepare_chunk(chunk)
+                chunk = prepare_chunk(chunk, self.reduce_noise)
                 segments, _ = self.model.transcribe(
                     chunk, language=self.language,
                     task="translate" if self.translate else "transcribe",
                     vad_filter=True, beam_size=5, initial_prompt=self._prompt(label),
                     condition_on_previous_text=False)
-                text = " ".join(s.text.strip() for s in segments).strip()
+                text = self.fix(" ".join(s.text.strip() for s in segments).strip())
                 if text:
                     self.last_text[label] = text[-200:]
                     end = start + len(chunk) / SAMPLE_RATE

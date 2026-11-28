@@ -216,6 +216,39 @@ class Project:
         (self.folder / "terms.txt").write_text(", ".join(clean[:300]), encoding="utf-8")
 
     @property
+    def corrections(self):
+        f = self.folder / "corrections.json"
+        try:
+            return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        except ValueError:
+            return {}
+
+    def learn(self, old, new):
+        """Compare a line before and after the student fixed it. Remember word swaps so they stick
+        next time (replaced automatically) and add the right spellings to the module's key terms."""
+        import difflib
+        tok = lambda t: re.findall(r"[\w'’-]+", t)
+        a, b = tok(old), tok(new)
+        found = {}
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [w.lower() for w in a], [w.lower() for w in b]).get_opcodes():
+            if op == "replace" and 0 < i2 - i1 <= 3 and 0 < j2 - j1 <= 3:
+                found[" ".join(a[i1:i2]).lower()] = " ".join(b[j1:j2])
+        if found:
+            self._ensure()
+            mine = self.corrections
+            mine.update(found)
+            (self.folder / "corrections.json").write_text(json.dumps(mine, ensure_ascii=False), encoding="utf-8")
+            have = {t.lower() for t in self.terms}
+            self.set_terms(self.terms + [r for r in found.values() if r.lower() not in have])
+        return found
+
+    def fix(self, text):
+        """Apply remembered corrections to fresh transcript text."""
+        for wrong, right in self.corrections.items():
+            text = re.sub(r"(?<![\w])" + re.escape(wrong) + r"(?![\w])", right, text, flags=re.I)
+        return text
+
+    @property
     def people(self):
         f = self.folder / "people.txt"
         return [x for x in f.read_text(encoding="utf-8").splitlines() if x.strip()] if f.exists() else []
@@ -248,11 +281,14 @@ class Project:
         return out
 
 
-def glossary_for(module, user_terms="", root=None):
+ACCENTS = {"singapore": "Singapore English with Singlish: lah, leh, lor, sia, can, HDB, MRT, NUS, SMU, NTU, GST, SFRS."}
+
+
+def glossary_for(module, user_terms="", root=None, accent=""):
     """The text handed to the speech model: your own terms first, then the module's course terms."""
     proj = Project(module, root)
     parts = [t.strip() for t in re.split(r"[,\n]", user_terms or "") if t.strip()]
-    base = ", ".join(parts)
+    base = ", ".join(([ACCENTS[accent]] if accent in ACCENTS else []) + parts)
     extra = proj.prompt_terms(max(PROMPT_CHARS - len(base) - 2, 0)) if proj.exists else ""
     return ", ".join(x for x in (base, extra) if x)
 
