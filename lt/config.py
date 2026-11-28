@@ -1,0 +1,48 @@
+"""Paths and saved settings."""
+import json
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path.home() / "TranscribeNotes"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+SAMPLE_RATE = 16000
+OLLAMA_URL = "http://127.0.0.1:11434"
+REPO = "TworsRod/Transcriber"
+BRANCH = "main"
+
+
+def app_version():
+    try:
+        return (APP_DIR / "VERSION").read_text().strip()
+    except OSError:
+        return "0"
+
+
+DEFAULT_SETTINGS = {
+    "whisper_model": "small",
+    "language": "English",
+    "notes_model": "llama3.2:3b",
+    "module": "",
+    "glossary": "",
+    "translate_to_en": False,
+    "live_notes_min": 0,
+    "use_computer": True,
+    "use_mic": False,
+}
+
+
+def load_settings():
+    s = dict(DEFAULT_SETTINGS)
+    try:
+        s.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    return s
+
+
+def save_settings(s):
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        SETTINGS_FILE.write_text(json.dumps(s, indent=2), encoding="utf-8")
+    except OSError:
+        pass

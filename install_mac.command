@@ -24,5 +24,11 @@ source .venv/bin/activate
 pip install --upgrade pip && pip install --only-binary=:all: -r requirements.txt || {
   echo; echo "ERROR: Setup failed (see above). Screenshot this window and send it to Claude."
   read -n 1 -s -r -p "Press any key to close..."; exit 1; }
+# Desktop shortcut
+cat > "$HOME/Desktop/Live Transcriber.command" <<LAUNCH
+#!/bin/bash
+exec "$(pwd)/start_mac.command"
+LAUNCH
+chmod +x "$HOME/Desktop/Live Transcriber.command" 2>/dev/null
 echo
-echo "Setup done. Double-click start_mac.command to open the app."
+echo "Setup done. Open 'Live Transcriber' from your Desktop (or double-click start_mac.command)."

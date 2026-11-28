@@ -1,0 +1,132 @@
+"""Everything that talks to the local Ollama AI model. Free, offline."""
+import json
+import urllib.error
+import urllib.request
+
+from . import config
+from .rag import cite
+
+NOTES_PROMPT = """You are helping a university accountancy student turn a raw lecture/meeting transcript into clean study notes.
+
+Rules:
+- Use only what is in the transcript. Do not invent facts, numbers or standards.
+- Fix obvious speech-recognition mistakes only when the intended word is clear.
+- Output Markdown with these sections (skip a section if there is nothing for it):
+  ## Summary (2-4 sentences)
+  ## Key points (bullets, grouped under short sub-headings by topic)
+  ## Definitions & terms
+  ## Examples / worked figures
+  ## Action items / deadlines
+  ## Questions to follow up
+- Be concise. No filler.
+
+Transcript:
+{text}
+"""
+
+ROLLING_PROMPT = """You are taking live notes in a lecture/meeting for a university student. Below is the latest few minutes of transcript.
+Write short Markdown bullet-point notes for just this part: key points, definitions, figures, and any tasks or deadlines.
+Use only what was said. No introduction or summary. At most 8 bullets.
+
+Transcript:
+{text}
+"""
+
+TRANSLATE_PROMPT = """Translate the following text into {language}. Keep the Markdown formatting (headings, bullets, bold) exactly as it is.
+Keep names, numbers and accounting standard names (like IFRS 16) unchanged. Output only the translation, nothing else.
+
+Text:
+{text}
+"""
+
+ASK_PROMPT = """Answer the student's question using ONLY the transcript excerpts below. Each excerpt is labelled with its session and time.
+If the answer is not in the excerpts, say you could not find it in the transcripts. Be concise, and mention which excerpt(s) you used, e.g. [2].
+
+Excerpts:
+{context}
+
+Question: {question}
+"""
+
+LANGUAGES = ["Chinese (Simplified)", "Chinese (Traditional)", "Malay", "Tamil", "Japanese",
+             "Korean", "French", "German", "Spanish", "Indonesian", "Vietnamese", "Thai", "Hindi"]
+
+
+class OllamaError(Exception):
+    pass
+
+
+def models():
+    try:
+        with urllib.request.urlopen(f"{config.OLLAMA_URL}/api/tags", timeout=3) as r:
+            return [m["name"] for m in json.load(r).get("models", [])]
+    except Exception as e:
+        raise OllamaError("Ollama isn't running. Open the Ollama app, then try again.") from e
+
+
+def check_model(model):
+    have = models()
+    if not any(h == model or h.split(":")[0] == model for h in have):
+        raise OllamaError(f"The AI model '{model}' isn't downloaded yet. In Terminal/Command Prompt run:  ollama pull {model}")
+
+
+def generate(model, prompt, timeout=1800):
+    body = json.dumps({"model": model, "prompt": prompt, "stream": False,
+                       "options": {"temperature": 0.2, "num_ctx": 8192}}).encode()
+    req = urllib.request.Request(f"{config.OLLAMA_URL}/api/generate", body, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)["response"].strip()
+    except urllib.error.URLError as e:
+        raise OllamaError(f"Couldn't reach Ollama: {e}") from e
+
+
+def split_words(text, size=2500):
+    words = text.split()
+    return [" ".join(words[i:i + size]) for i in range(0, len(words), size)] or [""]
+
+
+def split_lines(text, max_words=900):
+    """Split on line breaks so Markdown isn't cut mid-line."""
+    parts, cur, n = [], [], 0
+    for line in text.splitlines():
+        w = len(line.split())
+        if cur and n + w > max_words:
+            parts.append("\n".join(cur))
+            cur, n = [], 0
+        cur.append(line)
+        n += w
+    if cur:
+        parts.append("\n".join(cur))
+    return parts or [""]
+
+
+def make_notes(transcript, model, progress=lambda m: None):
+    parts = split_words(transcript)
+    out = []
+    for i, part in enumerate(parts, 1):
+        progress(f"Writing notes... part {i} of {len(parts)}")
+        notes = generate(model, NOTES_PROMPT.format(text=part))
+        out.append(notes if len(parts) == 1 else f"# Part {i}\n\n{notes}")
+    return "\n\n".join(out)
+
+
+def rolling_notes(text, model):
+    return generate(model, ROLLING_PROMPT.format(text=text))
+
+
+def translate(text, language, model, progress=lambda m: None):
+    parts = split_lines(text)
+    out = []
+    for i, part in enumerate(parts, 1):
+        progress(f"Translating... part {i} of {len(parts)}")
+        out.append(generate(model, TRANSLATE_PROMPT.format(language=language, text=part)) if part.strip() else part)
+    return "\n".join(out)
+
+
+def ask(question, chunks, model):
+    if not chunks:
+        return "I couldn't find anything related in the transcripts.", []
+    context = "\n\n".join(f"[{i}] ({cite(c)})\n{c['text']}" for i, c in enumerate(chunks, 1))
+    answer = generate(model, ASK_PROMPT.format(context=context, question=question), timeout=600)
+    return answer, [f"[{i}] {cite(c)}" for i, c in enumerate(chunks, 1)]

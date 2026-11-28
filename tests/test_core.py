@@ -1,0 +1,118 @@
+import io, json, os, sys, tempfile, threading, zipfile, wave
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from lt import store, rag, exporters, audio, llm, updater, config
+
+
+def mk_session(root):
+    s = store.Session.create("ACC201", "Lecture 3", root=root)
+    s.add_segment(5, 9, "Depreciation allocates the cost of an asset over its useful life.", "Mic")
+    s.add_segment(0, 4, "Welcome to week three on IFRS sixteen leases.", "Mic")
+    s.add_segment(70, 80, "A lease liability is the present value of lease payments.", "Mic")
+    return s
+
+
+def test_store_and_search(tmp_path):
+    s = mk_session(tmp_path)
+    assert [g["t0"] for g in s.segments] == [0, 5, 70]  # sorted
+    s2 = store.Session.load(s.folder)
+    assert len(s2.segments) == 3 and s2.meta["module"] == "ACC201"
+    hits = store.search("lease liability", [s2])
+    assert len(hits) == 1 and hits[0][1] == 2
+    assert store.search("nothing here", [s2]) == []
+    assert store.fmt_time(3725) == "1:02:05" and store.fmt_time(65) == "01:05"
+    assert [x.folder for x in store.list_sessions(tmp_path)] == [s.folder]
+
+
+def test_rag(tmp_path):
+    s = mk_session(tmp_path)
+    ch = rag.chunks_for(s, words=10)
+    top = rag.rank("what is a lease liability", ch, k=1)
+    assert "lease liability" in top[0]["text"]
+
+
+def test_exports(tmp_path):
+    s = mk_session(tmp_path)
+    notes = "## Summary\nA **short** summary.\n\n## Key points\n- Depreciation: *spread* cost\n* Leases\n"
+    for ext in (".docx", ".pdf", ".md"):
+        p = exporters.export(s, tmp_path / f"x{ext}", notes)
+        assert p.stat().st_size > 200
+    import docx
+    d = docx.Document(str(tmp_path / "x.docx"))
+    txt = "\n".join(p.text for p in d.paragraphs)
+    assert "Key points" in txt and "[01:10]" in txt and "short" in txt
+    assert "**[00:00]**" in (tmp_path / "x.md").read_text()
+
+
+def test_segmenter_and_wav(tmp_path):
+    rng = np.random.default_rng(0)
+    sp = lambda sec: (rng.standard_normal(int(16000 * sec)) * 0.1).astype(np.float32)
+    q = lambda sec: np.zeros(int(16000 * sec), dtype=np.float32)
+    seg = audio.Segmenter()
+    out = []
+    for blk in [q(2), sp(2), sp(2), q(1), sp(3), q(1)]:
+        for i in range(0, len(blk), 4000):
+            g = seg.feed(blk[i:i + 4000])
+            if g: out.append(g)
+    g = seg.flush()
+    if g: out.append(g)
+    assert out and out[0][0] >= 0
+    assert all(out[i][0] < out[i + 1][0] for i in range(len(out) - 1))
+    a, b = tmp_path / "a.wav", tmp_path / "b.wav"
+    audio.write_wav(a, sp(3)); audio.write_wav(b, sp(5))
+    audio.mix_wavs([a, b], tmp_path / "m.wav")
+    assert abs(audio.wav_duration(tmp_path / "m.wav") - 5) < 0.1 and not a.exists()
+
+
+class FakeOllama(BaseHTTPRequestHandler):
+    prompts = []
+    def log_message(self, *a): pass
+    def do_GET(self):
+        body = json.dumps({"models": [{"name": "llama3.2:3b"}]}).encode()
+        self.send_response(200); self.end_headers(); self.wfile.write(body)
+    def do_POST(self):
+        n = int(self.headers["Content-Length"]); req = json.loads(self.rfile.read(n))
+        FakeOllama.prompts.append(req["prompt"])
+        self.send_response(200); self.end_headers()
+        self.wfile.write(json.dumps({"response": " ok:" + str(len(FakeOllama.prompts))}).encode())
+
+
+def test_llm(tmp_path, monkeypatch):
+    srv = HTTPServer(("127.0.0.1", 0), FakeOllama)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(config, "OLLAMA_URL", f"http://127.0.0.1:{srv.server_port}")
+    assert llm.models() == ["llama3.2:3b"]
+    llm.check_model("llama3.2:3b")
+    try: llm.check_model("nope"); assert False
+    except llm.OllamaError as e: assert "ollama pull nope" in str(e)
+    assert llm.make_notes("word " * 6000, "llama3.2:3b").count("# Part") == 3
+    assert llm.translate("## Hi\n- a\n- b", "French", "llama3.2:3b").startswith("ok")
+    s = mk_session(tmp_path)
+    ans, src = llm.ask("lease liability?", rag.rank("lease liability", rag.chunks_for(s, 10)), "llama3.2:3b")
+    assert ans.startswith("ok") and src and "Lease" not in FakeOllama.prompts[-1][:0]
+    assert "Question: lease liability?" in FakeOllama.prompts[-1]
+    srv.shutdown()
+
+
+def test_updater(tmp_path, monkeypatch):
+    app = tmp_path / "app"; app.mkdir()
+    (app / "app.py").write_text("old"); (app / "start.bat").write_text("OLDBAT"); (app / "requirements.txt").write_text("numpy\n")
+    (app / ".venv").mkdir(); (app / ".venv" / "keep").write_text("x")
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, "w") as z:
+        z.writestr("Transcriber-main/app.py", "new"); z.writestr("Transcriber-main/start.bat", "NEWBAT")
+        z.writestr("Transcriber-main/new.bat", "added"); z.writestr("Transcriber-main/requirements.txt", "numpy\n")
+        z.writestr("Transcriber-main/lt/x.py", "x"); z.writestr("Transcriber-main/VERSION", "9.9.9")
+    z_path = tmp_path / "z.zip"; z_path.write_bytes(zbuf.getvalue())
+    changed = updater.apply_update("file://" + str(z_path), app)
+    assert (app / "app.py").read_text() == "new" and (app / "lt" / "x.py").exists()
+    assert (app / "start.bat").read_text() == "OLDBAT" and (app / "new.bat").exists()
+    assert (app / ".venv" / "keep").exists() and "requirements.txt" not in changed
+    assert updater.vtuple("1.10.0") > updater.vtuple("1.9.2")
+    bad = tmp_path / "bad.zip"
+    with zipfile.ZipFile(bad, "w") as z: z.writestr("a/b.txt", "x")
+    try: updater.apply_update("file://" + str(bad), app); assert False
+    except RuntimeError: pass
+    assert updater.update_available("http://127.0.0.1:1") is None

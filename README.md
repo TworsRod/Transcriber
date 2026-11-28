@@ -2,65 +2,78 @@
 
 Free, private, works offline. Nothing leaves your computer and nothing needs a subscription.
 
-- **Speech to text:** faster-whisper (open-source Whisper)
-- **Clean notes:** Ollama running a small free AI model on your own computer
-- **Works on:** Windows and Mac
+**What it does**
+- Live transcription of your microphone (lectures) and/or computer audio (Zoom, Teams, videos), with timestamps
+- Saves the audio too: click any line in a transcript to replay it from that point
+- Library of all your sessions by date and module, with search across everything
+- Import an existing audio or video recording and transcribe it
+- AI notes (summary, key points, definitions, examples, action items), plus optional live notes while you record
+- Export to Word, PDF or Markdown (Notion imports Markdown)
+- Translate notes/transcripts into other languages
+- "Ask your lectures": ask a question and get an answer from your own transcripts
+- One-click updates from inside the app
 
-Transcripts and notes are saved in a folder called `TranscribeNotes` in your home folder, one subfolder per session.
+Everything is saved in the `TranscribeNotes` folder in your home folder (one subfolder per session).
 
 ---
 
 ## Get the files right (important)
-Download the **whole project as one ZIP** (GitHub: green **Code** button > **Download ZIP**), then **right-click the ZIP > Extract All** (Mac: double-click it). Open the extracted folder (it contains `app.py`, `README.md` and the `.bat`/`.command` files). Run everything from inside that folder. Don't copy the `.bat` files out on their own or run them from inside the ZIP, or the app can't find `app.py`.
+Download the **whole project as one ZIP** (GitHub: green **Code** button > **Download ZIP**), then **right-click the ZIP > Extract All** (Mac: double-click it). Run everything from inside the extracted folder (the one that contains `app.py`). Don't copy the `.bat` files out on their own.
 
 ## One-time setup
 
-### 1. Install Python 3.12 (64-bit)
-The app needs **64-bit Python 3.10, 3.11 or 3.12**. Newer versions (3.13, 3.14) don't work yet, because some parts aren't available for them.
-- Check what you have: press the Windows key, type `cmd`, Enter, then type `python --version` and Enter. (Mac: open Terminal and type `python3 --version`.)
-- If it's not 3.10 to 3.12, install Python 3.12 from https://www.python.org/downloads/release/python-31210/ (Windows: scroll to "Files", pick **Windows installer (64-bit)**; Mac: macOS 64-bit universal2 installer). On Windows, tick **"Add python.exe to PATH"**. Keeping a newer Python installed too is fine: the installer picks the right one.
+### 1. Python 3.12 (64-bit)
+The app needs **64-bit Python 3.10, 3.11 or 3.12**. Newer versions (3.13, 3.14) don't work yet.
+- Check: press the Windows key, type `cmd`, Enter, then `python --version`. (Mac: Terminal, `python3 --version`.)
+- If it isn't 3.10 to 3.12, install Python 3.12 from https://www.python.org/downloads/release/python-31210/ (Windows: scroll to "Files", pick **Windows installer (64-bit)**; Mac: macOS 64-bit universal2 installer). On Windows tick **"Add python.exe to PATH"**. Keeping a newer Python installed too is fine.
 
 ### 2. Install the app's parts
 - **Windows:** double-click `install_windows.bat`
-- **Mac:** open Terminal once and run `chmod +x ~/path/to/folder/*.command`
-  (easiest: type `chmod +x ` then drag the `install_mac.command` and `start_mac.command` files onto the Terminal window, press Enter). Then double-click `install_mac.command`. If macOS blocks it, right-click > Open.
+- **Mac:** make the scripts runnable once: in Terminal type `chmod +x ` (with a space), drag `install_mac.command` and `start_mac.command` onto the window, press Enter. Then double-click `install_mac.command` (if macOS blocks it, right-click > Open).
 
-This takes a few minutes. The first time you press Start, the app also downloads the speech model (about 150 MB for "base").
+This takes a few minutes and puts a **Live Transcriber** shortcut on your Desktop. The first time you press Start it also downloads the speech model (about 460 MB for "small").
 
-### 3. Install Ollama (for the notes)
-Download from https://ollama.com, install it and leave it running. Then open Terminal (Mac) or Command Prompt (Windows) and run:
+### 3. Ollama (for notes, translation and questions)
+Install from https://ollama.com and leave it running. Then in Terminal / Command Prompt run:
 
     ollama pull llama3.2:3b
 
-That's the default notes model (about 2 GB). If you have 16 GB of RAM or more, `ollama pull qwen2.5:7b` gives better notes: type that model name into the "Notes model" box in the app.
+(about 2 GB). With 16 GB RAM or more, `ollama pull qwen2.5:7b` gives better notes: type that name in the "Notes AI model" box.
 
-### 4. Mac only: capture computer audio (Zoom, Teams, videos)
-Macs can't record their own sound without a helper. Install the free **BlackHole 2ch** (https://existential.audio/blackhole/).
-1. Open **Audio MIDI Setup** > click **+** (bottom left) > **Create Multi-Output Device**.
+### 4. Mac only: computer audio (Zoom, Teams, videos)
+Macs can't record their own sound without a helper. Install the free **BlackHole 2ch** (https://existential.audio/blackhole/):
+1. Open **Audio MIDI Setup** > **+** (bottom left) > **Create Multi-Output Device**.
 2. Tick your speakers/headphones **and** BlackHole 2ch.
 3. In System Settings > Sound > Output, choose that Multi-Output Device while recording.
 4. In the app, BlackHole shows up as "computer audio".
 
-Windows needs nothing extra: it records your speakers directly.
-The microphone works on both with no extra setup (allow microphone access when macOS asks).
+Windows needs nothing extra. The microphone works on both (allow microphone access if asked).
 
 ---
 
 ## Using it
 
-1. Open the app (`start_windows.bat` or `start_mac.command`).
-2. Tick **Computer audio** (Zoom/Teams/videos), **Microphone** (in-person lectures), or both.
-3. Press **Start**. Text appears every few seconds, after each pause in speech.
-4. Press **Stop** when done, then **Make notes**. Notes are saved as `notes.md` next to `transcript.txt`.
+**Record tab**
+1. Tick **Computer audio**, **Microphone**, or both. Type the **Module** (e.g. ACC201) so it's filed properly.
+2. Press **Start**. Text appears after each pause in speech. Press **Stop** when done: the session opens in the Library.
+3. Optional: **Live notes** (every 5/10/15 min) writes short notes while you record. It needs a fairly fast computer because the AI runs at the same time as the transcriber.
+4. **Import audio/video file...** transcribes an existing recording (mp3, m4a, wav, mp4, mov...). Long files take a while.
 
-**Accuracy/speed:** the default is `small`, a good balance on a normal laptop. If it mishears words, try `turbo` (or `distil-large-v3` for English only): noticeably more accurate, but it needs a stronger computer and downloads about 1-1.5 GB the first time. If the text lags behind the speaker, go down to `base` or `tiny`. `medium` is slow on most laptops. Speak clearly and keep the mic close: that helps accuracy more than any setting.
+**Library tab**
+- Pick a session on the left. Search box = search every transcript.
+- **Make notes**, then edit them in the Notes tab if you like (they save automatically).
+- **Translate** turns the notes (or the transcript if there are no notes yet) into another language.
+- **Export** to Word, PDF or Markdown. Notion: choose Markdown, then in Notion use Import > Markdown.
+- Click any line of a transcript to hear it again from there (needs the audio saved; every session recorded here has it).
 
-**Course terms:** type names and jargon the lecturer uses (e.g. `IFRS 16, depreciation, SFRS(I)`) into the box and the app will spell them correctly more often.
+**Ask your lectures tab**: type a question, choose one session or all, press Ask. Answers list which session and time they came from.
 
-**Translation:** tick "Translate speech into English" and set the language to what's being spoken. This only translates *into English*.
+**Accuracy/speed:** `small` is the default. If it mishears words try `turbo` (or `distil-large-v3`, English only): more accurate but needs a stronger computer and downloads 1-1.5 GB. If the text lags, use `base` or `tiny`. Speaking clearly and keeping the mic close helps more than any setting. Type names/jargon into **Course terms** to get them spelled right more often.
+
+**Updating:** if the app shows "A new version is available", press **Update now**, then close and reopen the app. Your recordings are never touched. (Updates need the project page on GitHub to be public. If it's private, download the ZIP again instead.)
 
 ## If something goes wrong
 - *No computer audio option on Mac:* BlackHole isn't installed, or restart the app after installing.
 - *"Ollama isn't running":* open the Ollama app and try again.
-- *Choppy or delayed text:* use a smaller accuracy/speed option, and close other heavy apps.
-- Please only record lectures and meetings where recording is allowed; check your school's policy and tell people on calls.
+- *Choppy or delayed text:* use a smaller accuracy/speed option and close other heavy apps.
+- Only record lectures and meetings where recording is allowed; check your school's policy and tell people on calls.

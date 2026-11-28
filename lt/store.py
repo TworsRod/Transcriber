@@ -1,0 +1,138 @@
+"""Saved sessions: one folder per recording with meta, transcript segments, audio and notes."""
+import bisect
+import json
+import re
+import threading
+from datetime import datetime
+from pathlib import Path
+
+from . import config
+
+
+def fmt_time(sec):
+    sec = int(max(0, sec))
+    h, r = divmod(sec, 3600)
+    m, s = divmod(r, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
+class Session:
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.meta = {}
+        self.segments = []
+        self._lock = threading.Lock()
+
+    # ---- create / load
+    @classmethod
+    def create(cls, module="", title="", source="recording", language=None, root=None):
+        root = Path(root) if root else config.DATA_DIR
+        now = datetime.now()
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", module).strip("-")
+        name = now.strftime("%Y-%m-%d_%H-%M") + (f"_{slug}" if slug else "")
+        folder = root / name
+        n = 2
+        while folder.exists():
+            folder = root / f"{name}_{n}"
+            n += 1
+        folder.mkdir(parents=True)
+        s = cls(folder)
+        s.meta = {
+            "title": title or "", "module": module or "", "source": source,
+            "created": now.isoformat(timespec="seconds"), "duration": 0.0,
+            "language": language, "multi_source": False,
+        }
+        s.save()
+        return s
+
+    @classmethod
+    def load(cls, folder):
+        s = cls(folder)
+        s.meta = json.loads((s.folder / "meta.json").read_text(encoding="utf-8"))
+        seg = s.folder / "segments.json"
+        if seg.exists():
+            s.segments = json.loads(seg.read_text(encoding="utf-8"))
+        return s
+
+    # ---- saving
+    def save(self):
+        with self._lock:
+            (self.folder / "meta.json").write_text(json.dumps(self.meta, indent=2), encoding="utf-8")
+            (self.folder / "segments.json").write_text(
+                json.dumps(self.segments, ensure_ascii=False), encoding="utf-8")
+            (self.folder / "transcript.txt").write_text(self.plain_text(with_time=True), encoding="utf-8")
+
+    def add_segment(self, t0, t1, text, source=""):
+        with self._lock:
+            seg = {"t0": round(float(t0), 2), "t1": round(float(t1), 2), "text": text, "source": source, "speaker": ""}
+            keys = [s["t0"] for s in self.segments]
+            idx = bisect.bisect_right(keys, seg["t0"])
+            self.segments.insert(idx, seg)
+            self.meta["duration"] = max(self.meta.get("duration", 0.0), seg["t1"])
+        self.save()
+        return idx
+
+    # ---- derived
+    @property
+    def audio_path(self):
+        return self.folder / "audio.wav"
+
+    @property
+    def has_audio(self):
+        return self.audio_path.exists()
+
+    @property
+    def label(self):
+        created = self.meta.get("created", "")[:16].replace("T", " ")
+        mod = self.meta.get("module") or ""
+        title = self.meta.get("title") or ""
+        return " | ".join(p for p in (created, mod, title) if p)
+
+    def who(self, seg):
+        return seg.get("speaker") or (seg.get("source") if self.meta.get("multi_source") else "") or ""
+
+    def plain_text(self, with_time=False, with_speaker=True):
+        lines = []
+        for seg in self.segments:
+            who = self.who(seg) if with_speaker else ""
+            head = (f"[{fmt_time(seg['t0'])}] " if with_time else "") + (f"{who}: " if who else "")
+            lines.append(head + seg["text"])
+        return "\n\n".join(lines) if with_time else "\n".join(lines)
+
+    def read_text(self, name):
+        p = self.folder / name
+        return p.read_text(encoding="utf-8") if p.exists() else ""
+
+    def write_text(self, name, text):
+        (self.folder / name).write_text(text, encoding="utf-8")
+
+
+def list_sessions(root=None):
+    root = Path(root) if root else config.DATA_DIR
+    out = []
+    if not root.exists():
+        return out
+    for d in root.iterdir():
+        if d.is_dir() and (d / "meta.json").exists():
+            try:
+                out.append(Session.load(d))
+            except (OSError, ValueError):
+                continue
+    out.sort(key=lambda s: s.meta.get("created", ""), reverse=True)
+    return out
+
+
+def search(query, sessions, limit=300):
+    """Find segments containing every word of the query. Returns [(session, index, snippet)]."""
+    terms = [t for t in re.findall(r"\w+", query.lower()) if t]
+    if not terms:
+        return []
+    hits = []
+    for s in sessions:
+        for i, seg in enumerate(s.segments):
+            low = seg["text"].lower()
+            if all(t in low for t in terms):
+                hits.append((s, i, seg["text"]))
+                if len(hits) >= limit:
+                    return hits
+    return hits

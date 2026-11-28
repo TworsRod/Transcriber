@@ -1,3 +1,6 @@
 faster-whisper>=1.1.0
+av>=13,<17
 soundcard>=0.4.4
 numpy
+python-docx
+reportlab
