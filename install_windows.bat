@@ -1,5 +1,11 @@
 @echo off
 cd /d "%~dp0"
+if not exist "requirements.txt" (
+  echo ERROR: requirements.txt not found in %~dp0
+  echo Keep ALL the files together. Download the whole project as a ZIP and use "Extract All".
+  pause
+  exit /b 1
+)
 echo === Live Transcriber setup (Windows) ===
 where python >nul 2>nul
 if errorlevel 1 (

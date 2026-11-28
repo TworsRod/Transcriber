@@ -10,6 +10,9 @@ Transcripts and notes are saved in a folder called `TranscribeNotes` in your hom
 
 ---
 
+## Get the files right (important)
+Download the **whole project as one ZIP** (GitHub: green **Code** button > **Download ZIP**), then **right-click the ZIP > Extract All** (Mac: double-click it). Open the extracted folder (it contains `app.py`, `README.md` and the `.bat`/`.command` files). Run everything from inside that folder. Don't copy the `.bat` files out on their own or run them from inside the ZIP, or the app can't find `app.py`.
+
 ## One-time setup
 
 ### 1. Install Python (skip if you already have it)
