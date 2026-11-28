@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY_WIN = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
 GET_PIP = "https://bootstrap.pypa.io/get-pip.py"
-SKIP = {".git", ".github", ".venv", "tests", "tools", "__pycache__", ".previous", "python", ".pytest_cache"}
+SKIP = {"dist", ".git", ".github", ".venv", "tests", "tools", "__pycache__", ".previous", "python", ".pytest_cache"}
 SKIP_FILES = {"install_windows.bat", "install_mac.command", "start_windows.bat", "start_mac.command", "make_shortcut_windows.bat"}
 
 
@@ -24,6 +24,7 @@ def fetch(url, dest):
 
 
 def copy_app(dst):
+    dst.mkdir(parents=True, exist_ok=True)
     for p in ROOT.iterdir():
         if p.name in SKIP or p.name in SKIP_FILES or p.name.startswith("requirements-extras"):
             continue
