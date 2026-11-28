@@ -112,6 +112,7 @@ def install(root, pace=0.25):
         for line in SCRIPT:
             s.add_segment(t, t + 6, line, "Built-in microphone")
             t += 7
+        audio.write_wav(s.audio_path, np.random.default_rng(3).standard_normal(16000 * 3).astype(np.float32) * 0.05)
         if notes:
             s.write_text("notes.md", NOTES)
         s.save()

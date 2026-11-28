@@ -213,3 +213,26 @@ class Player:
         except Exception as e:
             if self.on_error:
                 self.on_error(str(e))
+
+
+def denoise(x, strength=1.5, floor=0.2):
+    """Light spectral gating: learns the steady background (fans, hum, aircon) from the quietest
+    moments and turns it down. Speech passes through. Stays in numpy, so nothing extra to install."""
+    n, hop = 512, 128
+    if len(x) < n * 4:
+        return x
+    win = np.hanning(n).astype(np.float32)
+    pad = np.pad(x, (n, n))
+    frames = np.lib.stride_tricks.sliding_window_view(pad, n)[::hop] * win
+    spec = np.fft.rfft(frames, axis=1)
+    mag = np.abs(spec)
+    noise = np.percentile(mag, 15, axis=0)
+    gain = np.clip(1 - strength * noise / np.maximum(mag, 1e-8), floor, 1.0)
+    gain = np.apply_along_axis(lambda g: np.convolve(g, np.ones(3) / 3, mode="same"), 0, gain)  # smooth over time
+    out = np.zeros(len(pad), dtype=np.float32)
+    norm = np.zeros(len(pad), dtype=np.float32)
+    clean = np.fft.irfft(spec * gain, n=n, axis=1).astype(np.float32) * win
+    for i, fr in enumerate(clean):
+        out[i * hop:i * hop + n] += fr
+        norm[i * hop:i * hop + n] += win ** 2
+    return (out / np.maximum(norm, 1e-6))[n:n + len(x)]

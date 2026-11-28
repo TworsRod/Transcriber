@@ -335,6 +335,7 @@ function menuHtml() {
     <hr><label class="check" style="padding:6px 10px"><input type="checkbox" id="inc" ${N.noTranscript ? "" : "checked"}><span>Include the transcript</span></label></div>`;
   return `<div class="menu" role="menu" id="menu">
     <button role="menuitem" data-p="translate" type="button">Translate</button>
+    ${d.has_audio ? `<button role="menuitem" data-p="polish" type="button">Improve transcript</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
     ${d.notes.trim() ? `<button role="menuitem" data-p="history" type="button">Notes history</button>` : ""}
     <hr>${d.has_audio ? `<button role="menuitem" data-p="delaudio" type="button">Delete audio, keep text</button>` : ""}<button role="menuitem" class="danger" data-p="delete" type="button">Delete note</button></div>`;
@@ -368,6 +369,12 @@ function paintPanel() {
       <button class="btn btn-primary" id="do" type="button">Label speakers</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
       <span class="hint">It listens to the saved audio and tags each line Speaker 1, Speaker 2 and so on. The first time it downloads about 35 MB. Giving the number makes it more accurate.</span></div>`;
     $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/speakers`, { body: { count: $("#cnt").value.trim() } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+  } else if (N.panel === "polish") {
+    const pick = ["base", "tiny"].includes(S.state.auto_model) ? "small" : "turbo";
+    el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="pm">Listen again with</label><select id="pm">${["small", "turbo", "medium", "distil-large-v3"].map((m) => `<option ${m === pick ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+      <button class="btn btn-primary" id="do" type="button">Improve transcript</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
+      <span class="hint">Re-listens to the saved audio with a more accurate model, after the lecture. It takes a while, and turbo or medium download 1 to 1.5 GB the first time. Speaker labels are cleared, and the old transcript is kept as a backup file.</span></div>`;
+    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/polish`, { body: { model: $("#pm").value } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
   } else if (N.panel === "history") {
     el.innerHTML = `<div class="section"><h2>Notes history</h2><ul class="files" id="vers"><li class="hint">Loading...</li></ul><button class="btn-text quiet" id="no" type="button">Close</button></div>`;
     api(`/api/session/${encodeURIComponent(N.id)}/versions`).then((r) => {
@@ -389,7 +396,7 @@ function paintPanel() {
 function paintJobs() {
   const N = S.N, el = $("#jobs"); if (!el || !N) return;
   const mine = Object.values(S.jobs).filter((j) => j.session === N.id && !j.done);
-  const label = { notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing" };
+  const label = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing" };
   el.innerHTML = mine.map((j) => `<p class="writing"><span class="dot pulse"></span>${esc(j.message && j.message !== "Starting..." ? j.message : (label[j.kind] || "Working") + "...")}</p>`).join("");
 }
 
@@ -432,6 +439,7 @@ function paintTranscript() {
   const near = view.parentElement.scrollHeight - view.parentElement.scrollTop - view.parentElement.clientHeight < 160;
   let h = "";
   if (d.speakers.length) h += `<div class="speaker-edit">${d.speakers.map((s) => `<span><label class="sr" for="sp-${esc(s)}">Rename ${esc(s)}</label><input id="sp-${esc(s)}" list="people" data-old="${esc(s)}" value="${esc(s)}"></span>`).join("")}<datalist id="people">${(d.people || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist><span class="hint">Rename a speaker, then press Enter. Names are remembered for this module.</span></div>`;
+  if (!d.live && d.segments.length && !d.meta.timeless) h += `<p class="hint">Misheard a word? Double-click the line to fix it. The app remembers the fix for this module.</p>`;
   h += `<div class="transcript ${d.has_audio ? "has-audio" : ""}" id="tr">${d.segments.map((g, i) => lineHtml(g, i, d)).join("")}`;
   if (d.live) h += `<div id="interim"></div>`;
   h += `</div>`;
@@ -439,6 +447,13 @@ function paintTranscript() {
   el.innerHTML = h;
   document.querySelectorAll(".speaker-edit input").forEach((i) => i.onchange = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/rename-speaker`, { body: { old: i.dataset.old, new: i.value } }); await reloadNote(); paintTranscript(); } catch (e) { fail(e); } });
   document.querySelectorAll(".line .time").forEach((b) => b.onclick = () => playFrom(d.segments[+b.dataset.i].t0));
+  if (!d.live) document.querySelectorAll("#tr .line").forEach((ln) => { const box = ln.lastElementChild, i = +ln.id.slice(2); box.tabIndex = 0; box.title = "Double-click, or press Enter, to fix this line";
+    const edit = () => { const g = d.segments[i]; box.innerHTML = `<label class="sr" for="fx">Fix this line</label><input class="input" id="fx" value="${esc(g.text)}">`; const inp = $("#fx"); inp.focus();
+      let done = false; const finish = async (save) => { if (done) return; done = true; const v = inp.value.trim();
+        if (save && v && v !== g.text) { try { const r = await api(`/api/session/${encodeURIComponent(N.id)}/segment`, { body: { index: i, text: v } }); g.text = v; const l = Object.entries(r.learned); if (l.length) toast(`Learned: ${l.map(([a, b]) => `"${a}" becomes "${b}"`).join(", ")}. It'll be fixed automatically next time.`, "info", 7000); } catch (e) { fail(e); } }
+        paintTranscript(); };
+      inp.onkeydown = (e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); }; inp.onblur = () => finish(true); };
+    box.ondblclick = edit; box.onkeydown = (e) => { if (e.key === "Enter" && e.target === box) edit(); }; });
   paintInterim();
   if (d.live && near) view.parentElement.scrollTo({ top: view.parentElement.scrollHeight });
 }
@@ -548,6 +563,8 @@ function settingsView() {
     <div class="field"><label for="language">Language being spoken</label>${sel("language", st.languages.map((l) => [l, l]), s.language)}</div>
     <label class="check"><input type="checkbox" id="live_typing" ${s.live_typing ? "checked" : ""}><span>Show words as they're spoken<small>Uses a bit more processing. It switches itself off if your computer can't keep up.</small></span></label>
     <label class="check"><input type="checkbox" id="translate_to_en" ${s.translate_to_en ? "checked" : ""}><span>Translate speech into English<small>For lectures in another language. Set the language above to what's being spoken.</small></span></label>
+    <div class="field"><label for="accent">Accent</label>${sel("accent", [["", "Standard"], ["singapore", "Singapore English (Singlish)"]], s.accent || "")}<span class="hint">Helps with lah, lor, HDB, MRT and other local words.</span></div>
+    <label class="check"><input type="checkbox" id="reduce_noise" ${s.reduce_noise ? "checked" : ""}><span>Reduce background noise<small>Turns down steady hum and fans before listening. Try it in noisy rooms. Uses a little more processing.</small></span></label>
     <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to this.</span></div>
   </section>
   <section class="section"><h2>Notes</h2>
@@ -579,8 +596,8 @@ function settingsView() {
     <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p></section>
   <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
-  ["language", "notes_model", "whisper_model", "glossary", "template"].forEach((k) => save(k, (el) => el.value));
-  ["live_typing", "translate_to_en", "auto_notes", "battery_saver"].forEach((k) => save(k, (el) => el.checked));
+  ["language", "notes_model", "whisper_model", "glossary", "template", "accent"].forEach((k) => save(k, (el) => el.value));
+  ["live_typing", "translate_to_en", "auto_notes", "battery_saver", "reduce_noise"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
   const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});

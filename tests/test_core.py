@@ -207,3 +207,32 @@ def test_history_ics_and_flags(tmp_path, monkeypatch):
     s.meta["flags"] = [20.0]
     s.add_segment(0, 3, "intro", "M"); s.add_segment(10, 18, "this will be tested", "M"); s.add_segment(60, 70, "later", "M")
     assert web.flagged_lines(s) == ["this will be tested"]
+
+
+def test_noise_corrections_and_polish(tmp_path, monkeypatch):
+    import numpy as np, sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import fakes
+    from lt import audio, projects, importer
+    rng = np.random.default_rng(0)
+    t = np.arange(16000 * 4) / 16000
+    speech = (np.sin(2 * np.pi * 300 * t) * (t % 1 < 0.5) * 0.3).astype(np.float32)
+    noisy = speech + (rng.standard_normal(len(t)) * 0.05).astype(np.float32)
+    quiet = np.concatenate([noisy[:8000], np.zeros(0)])
+    clean = audio.denoise(noisy)
+    gap = slice(int(0.6 * 16000), int(0.9 * 16000))  # a pause: only background noise
+    assert np.std(clean[gap]) < 0.5 * np.std(noisy[gap]) and len(clean) == len(noisy)
+    # learning from a fixed line
+    monkeypatch.setattr(projects.config, "DATA_DIR", tmp_path)
+    p = projects.Project("ACC201")
+    assert p.learn("the sfri sixteen rules", "the SFRS 16 rules") == {"sfri sixteen": "SFRS 16"}
+    assert p.fix("Today SFRI Sixteen applies") == "Today SFRS 16 applies"
+    assert "SFRS 16" in p.terms
+    assert "Singapore" in projects.glossary_for("ACC201", "", accent="singapore")
+    # polish replaces the transcript, keeps a backup
+    fakes.install(tmp_path / "d", pace=0.001)
+    s = store.list_sessions(tmp_path / "d")[0]
+    audio.write_wav(s.audio_path, noisy)
+    monkeypatch.setattr(importer, "load_model", lambda name, progress=None: fakes.Model())
+    n = importer.repolish(s, "small", "en", "", lambda m: None)
+    assert n >= 1 and (s.folder / "segments_before_polish.json").exists() and s.meta["polished_with"] == "small"

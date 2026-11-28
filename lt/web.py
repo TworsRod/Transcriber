@@ -192,7 +192,9 @@ class AppState:
         model_name = self.resolve_model(translate)
         e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial, on_level=self._on_level)
         self.engine = e
-        glossary = projects.glossary_for(module, s.get("glossary", ""))
+        glossary = projects.glossary_for(module, s.get("glossary", ""), accent=s.get("accent", ""))
+        e.reduce_noise = bool(s.get("reduce_noise"))
+        e.fix = lambda t: projects.Project(sess.meta.get("module", "")).fix(t)
         from . import power
         saving = bool(s.get("battery_saver", True)) and power.on_battery()
         if saving:
@@ -374,6 +376,11 @@ def open_folder(path):
         subprocess.run(["open", path])
     else:
         subprocess.run(["xdg-open", path])
+
+
+def eng_models():
+    from . import engine
+    return engine.WHISPER_MODELS
 
 
 def flagged_lines(sess):
@@ -574,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
                 a.rec.meta["module"] = mod
                 a.rec.save_soon()
                 if a.engine:
-                    a.engine.set_glossary(projects.glossary_for(mod, a.settings.get("glossary", "")))
+                    a.engine.set_glossary(projects.glossary_for(mod, a.settings.get("glossary", ""), accent=a.settings.get("accent", "")))
             return self._json({"ok": True})
         if parts == ["import"] and m == "POST":
             return self._import(q)
@@ -722,6 +729,28 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[a-z0-9_]+", rest[1]):
                 raise ApiError("Not found", 404)
             return self._json({"text": s.read_text(f"translation_{rest[1]}.md")})
+        if rest == ["segment"] and m == "POST":
+            b = self._body_json()
+            i, text = int(b.get("index", -1)), (b.get("text") or "").strip()
+            if not 0 <= i < len(s.segments) or not text:
+                raise ApiError("Nothing to save.")
+            old = s.segments[i]["text"]
+            s.segments[i]["text"] = text
+            s.save()
+            learned = projects.Project(s.meta.get("module", "")).learn(old, text) if old != text else {}
+            return self._json({"learned": learned})
+        if rest == ["polish"] and m == "POST":
+            if live:
+                raise ApiError("Stop recording first.")
+            model = self._body_json().get("model") or "small"
+            if model not in eng_models():
+                raise ApiError("Unknown model.")
+            lang = s.meta.get("language")
+            glossary = projects.glossary_for(s.meta.get("module", ""), a.settings.get("glossary", ""), accent=a.settings.get("accent", ""))
+            proj = projects.Project(s.meta.get("module", ""))
+            from .importer import repolish
+            return self._json(a.start_job("polish", sid, lambda progress: repolish(
+                s, model, lang, glossary, progress, fix=proj.fix, reduce_noise=bool(a.settings.get("reduce_noise")))))
         if rest == ["versions"] and m == "GET":
             return self._json({"versions": s.versions()})
         if rest == ["restore"] and m == "POST":
@@ -864,7 +893,7 @@ class Handler(BaseHTTPRequestHandler):
         translate = bool(s.get("translate_to_en"))
         sess = store.Session.create(module=module, title=title, source="import", language=lang)
         model = a.resolve_model(translate)
-        glossary = projects.glossary_for(module, s.get("glossary", ""))
+        glossary = projects.glossary_for(module, s.get("glossary", ""), accent=s.get("accent", ""))
 
         def fn(progress):
             try:

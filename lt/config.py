@@ -33,6 +33,8 @@ DEFAULT_SETTINGS = {
     "template": "lecture",
     "battery_saver": True,
     "bench_model": "",
+    "accent": "",
+    "reduce_noise": False,
 }
 
 
