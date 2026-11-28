@@ -43,33 +43,49 @@ def list_sources():
 
 
 class Segmenter:
-    """Cuts a continuous audio stream into speech chunks at pauses. Tracks start times."""
+    """Cuts a continuous audio stream into speech chunks at pauses. Tracks start times.
 
-    def __init__(self, min_s=3.0, max_s=14.0, pause_s=0.6, silence_rms=0.006):
+    It learns how loud the background is (fan, aircon, a busy room) and treats anything near that
+    level as a pause, so chunks still end at natural gaps instead of waiting for the 14 s cap."""
+
+    def __init__(self, min_s=2.5, max_s=14.0, pause_s=0.6, silence_rms=0.006):
         self.buf = np.zeros(0, dtype=np.float32)
         self.consumed = 0  # samples already handed out (or dropped) before buf
         self.min_n = int(min_s * SAMPLE_RATE)
         self.max_n = int(max_s * SAMPLE_RATE)
         self.pause_n = int(pause_s * SAMPLE_RATE)
         self.silence_rms = silence_rms
+        self.hist = []        # recent loudness of each block, to learn the background level
         self.flushed = False  # set whenever the buffer was cut (even if the chunk was silent)
+
+    def threshold(self):
+        """Loudness below which we call it a pause."""
+        if len(self.hist) < 16:
+            return self.silence_rms
+        h = np.sort(np.asarray(self.hist))
+        floor, hi = float(h[int(len(h) * 0.2)]), float(h[int(len(h) * 0.9)])
+        return max(self.silence_rms, min(floor * 2.2, floor + 0.4 * (hi - floor)))
+
+    @staticmethod
+    def _rms(x):
+        return float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
 
     def peek(self):
         """Snapshot of the speech so far in the current (unfinished) chunk, for live typing."""
         if len(self.buf) < int(SAMPLE_RATE * 0.8):
             return None
-        tail = self.buf[-SAMPLE_RATE:]
-        if float(np.sqrt(np.mean(tail ** 2))) < self.silence_rms:
+        if self._rms(self.buf[-SAMPLE_RATE:]) < self.threshold():
             return None
         return self.consumed / SAMPLE_RATE, self.buf.copy()
 
     def feed(self, block):
         """Add audio; return (start_seconds, chunk) to transcribe, or None."""
         self.buf = np.concatenate([self.buf, block])
+        self.hist.append(self._rms(block))
+        del self.hist[:-160]  # about the last 20 s
         if len(self.buf) < self.min_n:
             return None
-        tail = self.buf[-self.pause_n:]
-        paused = float(np.sqrt(np.mean(tail ** 2))) < self.silence_rms
+        paused = self._rms(self.buf[-self.pause_n:]) < self.threshold()
         if paused or len(self.buf) >= self.max_n:
             return self.flush()
         return None
@@ -81,7 +97,7 @@ class Segmenter:
         self.consumed += len(chunk)
         if len(chunk) < SAMPLE_RATE * 0.5:
             return None
-        if float(np.sqrt(np.mean(chunk ** 2))) < self.silence_rms * 0.5:
+        if self._rms(chunk) < self.threshold() * 0.5:
             return None
         return start, chunk
 

@@ -1031,5 +1031,8 @@ def watch_window(state, httpd, grace=25):
             busy = state.recording or state.starting or any(not j["done"] for j in state.jobs.values())
             if idle and not busy:
                 state.quit_event.set()
+            if not busy:
+                from . import engine
+                engine.unload_if_idle()
         httpd.shutdown()
     threading.Thread(target=run, daemon=True).start()

@@ -94,7 +94,11 @@ function on(m) {
       break;
     case "partial": setTarget(m.source, m.text); break;
     case "segment":
-      if (N && N.data.live) { N.data.segments.splice(m.index, 0, m.segment); delete S.target[m.segment.source]; delete S.typed[m.segment.source]; paintTranscript(); }
+      if (N && N.data.live) {
+        const segs = N.data.segments; segs.splice(m.index, 0, m.segment); delete S.target[m.segment.source]; delete S.typed[m.segment.source];
+        if (!(N.tab === "transcript" && m.index === segs.length - 1 && segs.length > 1 && appendLine(m.index))) paintTranscript();
+        else paintInterim();
+      }
       break;
     case "live_notes": if (N && N.id === m.id) { N.data.live_notes = m.text; paintNotes(); } break;
     case "notes_start": if (N && N.id === m.id) { N.data.notes = ""; N.streaming = true; N.tab = "notes"; paintAll(); } break;
@@ -450,7 +454,7 @@ const isFlagged = (g, d) => (d.flags || []).some((t) => g.t1 >= t - 15 && g.t0 <
 function lineHtml(g, i, d) {
   const who = (d.meta.timeless ? "" : "") + (g.speaker || (multiSource(d) ? srcName(g.source) : ""));
   const time = d.meta.timeless ? "" : `<button class="time" type="button" data-i="${i}" ${d.has_audio ? `aria-label="Play from ${fmtTime(g.t0)}"` : "tabindex=\"-1\""}>${fmtTime(g.t0)}</button>`;
-  return `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<span class="who">${esc(who)}</span>` : ""}${esc(g.text)}</div></div>`;
+  return `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div ${d.live || d.meta.timeless ? "" : 'class="ltext" tabindex="0" title="Double-click, or press Enter, to fix this line"'}>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<span class="who">${esc(who)}</span>` : ""}${esc(g.text)}</div></div>`;
 }
 const srcName = (l) => /\(computer audio\)$/.test(l) ? "Computer audio" : "Microphone";
 const multiSource = (d) => new Set(d.segments.map((g) => g.source)).size > 1;
@@ -467,16 +471,42 @@ function paintTranscript() {
   if (!d.segments.length) h = d.live ? `<p class="live-hint" id="hint">Waiting for speech... words will appear here as they're spoken. Want to jot your own points? Use the Notes tab.</p><div id="interim"></div>` : `<div class="empty"><h3>No transcript.</h3></div>`;
   el.innerHTML = h;
   document.querySelectorAll(".speaker-edit input").forEach((i) => i.onchange = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/rename-speaker`, { body: { old: i.dataset.old, new: i.value } }); await reloadNote(); paintTranscript(); } catch (e) { fail(e); } });
-  document.querySelectorAll(".line .time").forEach((b) => b.onclick = () => playFrom(d.segments[+b.dataset.i].t0));
-  if (!d.live) document.querySelectorAll("#tr .line").forEach((ln) => { const box = ln.lastElementChild, i = +ln.id.slice(2); box.tabIndex = 0; box.title = "Double-click, or press Enter, to fix this line";
-    const edit = () => { const g = d.segments[i]; box.innerHTML = `<label class="sr" for="fx">Fix this line</label><input class="input" id="fx" value="${esc(g.text)}">`; const inp = $("#fx"); inp.focus();
-      let done = false; const finish = async (save) => { if (done) return; done = true; const v = inp.value.trim();
-        if (save && v && v !== g.text) { try { const r = await api(`/api/session/${encodeURIComponent(N.id)}/segment`, { body: { index: i, text: v } }); g.text = v; const l = Object.entries(r.learned); if (l.length) toast(`Learned: ${l.map(([a, b]) => `"${a}" becomes "${b}"`).join(", ")}. It'll be fixed automatically next time.`, "info", 7000); } catch (e) { fail(e); } }
-        paintTranscript(); };
-      inp.onkeydown = (e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); }; inp.onblur = () => finish(true); };
-    box.ondblclick = edit; box.onkeydown = (e) => { if (e.key === "Enter" && e.target === box) edit(); }; });
+  const tr = $("#tr");
+  if (tr) {  // one set of listeners for the whole transcript, however long it is
+    tr.onclick = (e) => { const b = e.target.closest(".time"); if (b) playFrom(d.segments[+b.dataset.i].t0); };
+    if (!d.live) {
+      tr.ondblclick = (e) => { const box = e.target.closest(".ltext"); if (box) editLine(box); };
+      tr.onkeydown = (e) => { if (e.key === "Enter" && e.target.classList && e.target.classList.contains("ltext")) editLine(e.target); };
+    }
+  }
   paintInterim();
   if (d.live && near) view.parentElement.scrollTo({ top: view.parentElement.scrollHeight });
+}
+function editLine(box) {
+  const N = S.N, d = N.data, i = +box.parentElement.id.slice(2), g = d.segments[i];
+  box.innerHTML = `<label class="sr" for="fx">Fix this line</label><input class="input" id="fx" value="${esc(g.text)}">`;
+  const inp = $("#fx"); inp.focus();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true; const v = inp.value.trim();
+    if (save && v && v !== g.text) {
+      try { const r = await api(`/api/session/${encodeURIComponent(N.id)}/segment`, { body: { index: i, text: v } }); g.text = v;
+        const l = Object.entries(r.learned); if (l.length) toast(`Learned: ${l.map(([a, b]) => `"${a}" becomes "${b}"`).join(", ")}. It'll be fixed automatically next time.`, "info", 7000); } catch (e) { fail(e); }
+    }
+    paintTranscript();
+  };
+  inp.onkeydown = (e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+  inp.onblur = () => finish(true);
+}
+/* a new line at the end only adds one row, so long lectures stay smooth */
+function appendLine(i) {
+  const N = S.N, d = N.data, tr = $("#tr");
+  if (!tr) return false;
+  const sc = view.parentElement, near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 160;
+  const slot = $("#interim"); const html = lineHtml(d.segments[i], i, d);
+  if (slot) slot.insertAdjacentHTML("beforebegin", html); else tr.insertAdjacentHTML("beforeend", html);
+  if (near) sc.scrollTo({ top: sc.scrollHeight });
+  return true;
 }
 /* the words being typed */
 function setTarget(label, text) {

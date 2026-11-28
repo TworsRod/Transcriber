@@ -9,10 +9,17 @@ class FakeSeg:
     def __init__(self, text, start=0, end=1): self.text, self.start, self.end = text, start, end
 
 
+WORDS = ["alpha bravo charlie", "delta echo foxtrot", "golf hotel india", "juliet kilo lima", "mike november oscar", "papa quebec romeo"]
+
+
 class FakeModel:
+    calls = 0
+
     def transcribe(self, data, **kw):
         n = len(data) / 16000
-        return iter([FakeSeg("hello world", 0, n / 2), FakeSeg("second part", n / 2, n)]), None
+        FakeModel.calls += 1  # a different sentence every time, so the echo filter sees two real speakers
+        a, b = WORDS[FakeModel.calls % 6], WORDS[(FakeModel.calls + 3) % 6]
+        return iter([FakeSeg(a, 0, n / 2), FakeSeg(b, n / 2, n)]), None
 
 
 class FakeRec:
@@ -93,3 +100,31 @@ def test_partials_off_by_default_flag(tmp_path, monkeypatch):
     e.start({"Mic": FakeDev(0.1)}, "small", "en", False, "", partials=False)
     time.sleep(1.5); e.stop()
     assert not [t for t in seen if t]
+
+
+def test_echo_is_dropped_and_real_lines_kept(tmp_path):
+    s = store.Session.create("E", root=tmp_path)
+    e = engine.Engine(s, lambda i, g: None, lambda m: None)
+    e.parts = {"Computer": 1, "Mic": 2}
+    s.add_segment(10, 14, "Under the old standard operating leases stayed off the balance sheet", "Computer")
+    assert e.is_echo("Mic", 10.4, 14.4, "under the old standard, operating leases stayed off the balance sheet.")
+    assert not e.is_echo("Mic", 10.4, 14.4, "I have a question about the tutorial")
+    assert not e.is_echo("Mic", 40, 44, "under the old standard operating leases stayed off the balance sheet")  # said again much later
+    assert not e.is_echo("Computer", 10, 14, "under the old standard operating leases stayed off the balance sheet")  # same source
+    e.parts = {"Mic": 2}
+    assert not e.is_echo("Mic", 10.4, 14.4, "under the old standard operating leases stayed off the balance sheet")
+
+
+def test_segmenter_in_a_noisy_room():
+    import numpy as np
+    rng = np.random.default_rng(1)
+    seg, cuts, spoken = audio.Segmenter(), 0, 0
+    for n in range(8 * 60):
+        talking = (n / 8) % 5 < 4
+        x = rng.standard_normal(2000).astype(np.float32) * (0.03 if talking else 0.0) + rng.standard_normal(2000).astype(np.float32) * 0.012
+        got = seg.feed(x)
+        if got is not None:
+            cuts += 1
+            spoken += len(got[1])
+    assert cuts >= 10                      # cuts at the pauses, not only at the 14 s cap
+    assert spoken > 0.85 * 16000 * 60      # a quiet speaker over a fan is still kept

@@ -86,6 +86,10 @@ The speech model is picked automatically for your computer. If text lags, Settin
 
 **Updating:** Settings > Check for updates > Update now, then quit and reopen. Your notes are never touched. (Needs the GitHub project to be public. If it's private, download the ZIP again, extract it over the old folder and run `install_windows.bat` / `install_mac.command`.)
 
+## Speed
+
+v2.6 cuts the wait before a line appears in noisy rooms (about 7 s down to about 2 s in my test), drops duplicate text when mic and speaker pick up the same speech, switches to a quicker mode if transcribing falls behind, frees the speech model's memory when idle, and keeps long transcripts smooth. `tests/bench.py` and `tests/ui_bench.js` measure it.
+
 ## What the app connects to
 Nothing is paid, and there are no accounts, ads or trackers. The window uses only fonts already on your computer and no outside styles, scripts or icons. The only outside connections are:
 - **Your own computer:** the app window talks to the app (127.0.0.1) and the app talks to Ollama (127.0.0.1). This never leaves the machine.
