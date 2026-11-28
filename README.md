@@ -95,6 +95,10 @@ Nothing is paid, and there are no accounts, ads or trackers. The window uses onl
 - **PyPI:** only while running the installer.
 If you ever see a page like userstyles.org or Stylish, it comes from a browser extension in your own browser, not from this app.
 
+## Privacy and safety
+Your notes, audio, slides and settings live only in the `TranscribeNotes` folder on your computer, plus the backup folder if you choose one (for example your own OneDrive). The app has no telemetry, no crash reporting and no accounts. The version check sends nothing about you. The app window only listens on your own computer and needs a one-time key that is created each time you open it, so other programs and websites can't read your notes. This public code contains no personal information, and `.gitignore` plus an automatic test stop recordings, notes, settings and personal paths from ever being committed.
+One thing outside the app: the window is opened with Edge or Chrome. Those are made by Microsoft and Google, and their own settings decide what they send. The app uses a separate, signed-out profile for its window.
+
 ## Where is my data?
 Settings > Your data shows this and opens the folder. Everything stays on your computer:
 

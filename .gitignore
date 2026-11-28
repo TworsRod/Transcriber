@@ -2,3 +2,25 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Your own data must never be committed
+TranscribeNotes/
+.tmp/
+.window/
+.running.json
+settings.json
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.mov
+*.docx
+*.pdf
+*.log
+*.ics
+segments*.json
+meta.json
+my_notes.md
+.env
+*.pem
+*.key
