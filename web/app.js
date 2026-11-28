@@ -121,7 +121,7 @@ function onJob(j) {
 const debouncedReload = debounce(() => reloadNote().then(() => { paintTranscript(); paintBar(); }), 1500);
 
 /* ---------- loading */
-async function loadState() { S.state = await api("/api/state"); S.recordingId = S.state.recording; S.started = S.state.started || 0; paintBanner(); paintPill(); }
+async function loadState() { S.state = await api("/api/state"); if (S.state.recovered.length) toast("A recording was cut short last time. The audio and text up to that point are saved in your notes.", "info", 12000); S.recordingId = S.state.recording; S.started = S.state.started || 0; paintBanner(); paintPill(); }
 async function loadSessions() {
   try { const r = await api("/api/sessions"); S.sessions = r.sessions; S.recordingId = r.recording; paintRail(); paintPill(); } catch (e) { /* the rail just stays as it was */ }
 }
@@ -198,6 +198,7 @@ function homeView() {
     <div class="source-panel" id="src-panel" hidden>
       <label class="check"><input type="checkbox" id="use-mic"><span>Microphone<small>For lectures and seminars in the room.</small></span></label>
       <label class="check"><input type="checkbox" id="use-comp"><span>Computer audio<small>For Zoom, Teams and videos. <span id="comp-note"></span></small></span></label>
+      <div class="field"><label for="tpl">Note style</label><select id="tpl">${Object.entries(st.templates || {}).map(([k, v]) => `<option value="${k}" ${k === (s.template || "lecture") ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
       <div class="field"><label for="module">Module (optional)</label><input id="module" type="text" list="modules-list" placeholder="e.g. ACC201" autocomplete="off"><datalist id="modules-list">${(st.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
       <span class="hint">Filing it under a module lets the app use that module's slides to spell things right.</span></div>
     </div>`}
@@ -220,7 +221,7 @@ function homeView() {
   $("#go").onclick = async () => {
     const b = $("#go"); b.disabled = true; $("#go-label").textContent = "Getting ready...";
     try {
-      const r = await api("/api/record/start", { body: { mic: mic.checked, computer: comp.checked, module: mod.value.trim() } });
+      const r = await api("/api/record/start", { body: { mic: mic.checked, computer: comp.checked, module: mod.value.trim(), template: $("#tpl").value } });
       S.recordingId = r.id; S.status = S.status || "Getting ready..."; location.hash = "#/n/" + encodeURIComponent(r.id);
     } catch (e) { fail(e); b.disabled = false; $("#go-label").textContent = "Start recording"; }
   };
@@ -294,12 +295,14 @@ function paintActions() {
   const N = S.N, d = N.data, el = $("#actions");
   const hasText = d.segments.length > 0, live = d.live;
   let h = "";
+  if (!live && hasText) h += `<label class="sr" for="tpl">Note style</label><select id="tpl" class="btn">${Object.entries(S.state.templates).map(([k, v]) => `<option value="${k}" ${k === (d.meta.template || S.state.settings.template) ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
   if (!live && hasText) h += `<button class="btn ${d.notes.trim() ? "" : "btn-primary"}" id="mk" type="button" ${N.streaming ? "disabled" : ""}>${d.notes.trim() ? "Rewrite notes" : "Write notes"}</button>`;
   if (N.tab === "notes" && d.notes.trim() && !live) h += `<button class="btn" id="edit" type="button">${N.editing ? "Done" : "Edit"}</button>`;
   if (!live && hasText) h += `<button class="btn" id="share" type="button" aria-haspopup="true" aria-expanded="${N.menu === "share"}">Share</button>`;
   if (!live) h += `<button class="btn" id="more" type="button" aria-haspopup="true" aria-expanded="${N.menu === "more"}">More</button>`;
   h += menuHtml();
   el.innerHTML = h;
+  if ($("#tpl")) $("#tpl").onchange = (e) => { saveMeta({ template: e.target.value }); toast("Next time you press Write notes, it uses this style.", "info", 2500); };
   if ($("#mk")) $("#mk").onclick = () => api(`/api/session/${encodeURIComponent(N.id)}/make-notes`, { body: {} }).catch(fail);
   if ($("#edit")) $("#edit").onclick = toggleEdit;
   if ($("#share")) $("#share").onclick = (e) => { e.stopPropagation(); N.menu = N.menu === "share" ? null : "share"; paintActions(); };
@@ -375,7 +378,11 @@ function paintNotes() {
   }
   const live = d.live_notes && d.live_notes.trim();
   if (d.notes.trim() || N.streaming) { el.innerHTML = `<div class="notes ${N.streaming ? "caret" : ""}">${md(d.notes)}</div>`; return; }
-  if (d.live) { el.innerHTML = live ? `<div class="notes">${md(d.live_notes)}</div>` : `<div class="empty"><h3>Notes will appear when you stop.</h3><p>Keep an eye on the Transcript tab to see what it hears.</p></div>`; return; }
+  if (d.live) {
+    el.innerHTML = `<div class="field"><label for="mine">Your notes</label><textarea class="notes-editor" id="mine" style="min-height:40vh" placeholder="Type your own points as you go. When you stop, they're merged into the finished notes.">${esc(d.my_notes || "")}</textarea></div>${live ? `<div class="notes">${md(d.live_notes)}</div>` : ""}`;
+    const m = $("#mine"); m.oninput = debounce(() => { d.my_notes = m.value; api(`/api/session/${encodeURIComponent(N.id)}/mynotes`, { body: { text: m.value } }).catch(fail); }, 600);
+    return;
+  }
   if (!d.segments.length) { el.innerHTML = `<div class="empty"><h3>Nothing was heard.</h3><p>Check that the right microphone or computer audio was on, then try again.</p></div>`; return; }
   el.innerHTML = `<div class="empty"><h3>No notes yet.</h3><p>Press Write notes to turn the transcript into a summary, key points and definitions. This uses the AI helper (Ollama) on your computer.</p></div>`;
 }
@@ -393,11 +400,11 @@ function paintTranscript() {
   const d = N.data;
   const near = view.parentElement.scrollHeight - view.parentElement.scrollTop - view.parentElement.clientHeight < 160;
   let h = "";
-  if (d.speakers.length) h += `<div class="speaker-edit">${d.speakers.map((s) => `<span><label class="sr" for="sp-${esc(s)}">Rename ${esc(s)}</label><input id="sp-${esc(s)}" data-old="${esc(s)}" value="${esc(s)}"></span>`).join("")}<span class="hint">Rename a speaker, then press Enter.</span></div>`;
+  if (d.speakers.length) h += `<div class="speaker-edit">${d.speakers.map((s) => `<span><label class="sr" for="sp-${esc(s)}">Rename ${esc(s)}</label><input id="sp-${esc(s)}" list="people" data-old="${esc(s)}" value="${esc(s)}"></span>`).join("")}<datalist id="people">${(d.people || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist><span class="hint">Rename a speaker, then press Enter. Names are remembered for this module.</span></div>`;
   h += `<div class="transcript ${d.has_audio ? "has-audio" : ""}" id="tr">${d.segments.map((g, i) => lineHtml(g, i, d)).join("")}`;
   if (d.live) h += `<div id="interim"></div>`;
   h += `</div>`;
-  if (!d.segments.length) h = d.live ? `<p class="live-hint" id="hint">Waiting for speech... words will appear here as they're spoken.</p><div id="interim"></div>` : `<div class="empty"><h3>No transcript.</h3></div>`;
+  if (!d.segments.length) h = d.live ? `<p class="live-hint" id="hint">Waiting for speech... words will appear here as they're spoken. Want to jot your own points? Use the Notes tab.</p><div id="interim"></div>` : `<div class="empty"><h3>No transcript.</h3></div>`;
   el.innerHTML = h;
   document.querySelectorAll(".speaker-edit input").forEach((i) => i.onchange = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/rename-speaker`, { body: { old: i.dataset.old, new: i.value } }); await reloadNote(); paintTranscript(); } catch (e) { fail(e); } });
   document.querySelectorAll(".line .time").forEach((b) => b.onclick = () => playFrom(d.segments[+b.dataset.i].t0));
@@ -513,13 +520,15 @@ function settingsView() {
     <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to this.</span></div>
   </section>
   <section class="section"><h2>Notes</h2>
+    <div class="field"><label for="template">Default note style</label>${sel("template", Object.entries(st.templates), s.template)}<span class="hint">Lecture adds likely exam points. Meeting lists decisions and action items. You can change it per note.</span></div>
     <label class="check"><input type="checkbox" id="auto_notes" ${s.auto_notes !== false ? "checked" : ""}><span>Write notes when I stop recording<small>Needs the AI helper (Ollama) running.</small></span></label>
     <div class="field"><label for="live_notes_min">Also write notes while recording</label>${sel("live_notes_min", [[0, "Off"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [15, "Every 15 minutes"]], s.live_notes_min)}<span class="hint">Needs a fairly fast computer, because the AI runs while it's listening.</span></div>
     <div class="field"><label for="notes_model">AI model for notes</label><input id="notes_model" type="text" value="${esc(s.notes_model)}"><span class="hint">With 16 GB of memory or more, qwen2.5:7b gives better notes. Install it first with: ollama pull qwen2.5:7b</span></div>
   </section>
   <section class="section"><h2>Accuracy and speed</h2>
+    <label class="check"><input type="checkbox" id="battery_saver" ${s.battery_saver !== false ? "checked" : ""}><span>Go easy on the battery<small>When unplugged, live typing updates less often.</small></span></label>
     <div class="field"><label for="whisper_model">Speech model</label>${sel("whisper_model", [["auto", `Automatic (${st.auto_model})`], ...st.models.map((m) => [m, m])], s.whisper_model)}
-    <span class="hint">Automatic picks one that keeps up on this computer. Try turbo for more accuracy on a strong computer, or tiny if the text lags.</span></div>
+    <span class="hint">Automatic picks one that keeps up on this computer and double-checks its speed after your first recording. Try turbo for more accuracy on a strong computer, or tiny if the text lags.</span></div>
   </section>
   <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div></section>
   <section class="section"><h2>Your data</h2><p>Everything stays on this computer. Nothing is sent anywhere.</p>
@@ -532,8 +541,8 @@ function settingsView() {
     <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p></section>
   <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
-  ["language", "notes_model", "whisper_model", "glossary"].forEach((k) => save(k, (el) => el.value));
-  ["live_typing", "translate_to_en", "auto_notes"].forEach((k) => save(k, (el) => el.checked));
+  ["language", "notes_model", "whisper_model", "glossary", "template"].forEach((k) => save(k, (el) => el.value));
+  ["live_typing", "translate_to_en", "auto_notes", "battery_saver"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   $("#open-data").onclick = () => api("/api/open-data-folder", { body: {} }).catch(fail);
   $("#quit").onclick = () => api("/api/quit", { body: {} }).then(() => { document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Live Transcriber has quit. You can close this window.</p>`; }).catch(fail);

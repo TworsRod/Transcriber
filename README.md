@@ -67,6 +67,11 @@ Each note has **Notes** and **Transcript** tabs, plus **Write notes / Rewrite no
 
 The speech model is picked automatically for your computer. If text lags, Settings > Accuracy and speed > choose `base` or `tiny`; for more accuracy on a strong computer try `turbo`.
 
+**Note style:** pick Lecture (adds likely exam points), Seminar, Tutorial or Meeting under Change before recording, or per note next to Write notes.
+**Your own notes:** while recording, type points in the Notes tab. They're merged into the finished notes.
+**Crash-safe:** audio is saved to disk every few seconds. If the app or computer dies mid-lecture, the audio and text so far are recovered the next time you open it.
+**Speaker names** you type are remembered per module as suggestions. **Battery:** unplugged laptops get gentler live typing (Settings). The speech model is double-checked for speed after your first recording.
+
 **Add a recording or transcript:** the links under the Start button transcribe an audio/video file (mp3, m4a, wav, mp4, mov...) or add a text/Word/PDF transcript to your notes.
 
 **Updating:** Settings > Check for updates > Update now, then quit and reopen. Your notes are never touched. (Needs the GitHub project to be public. If it's private, download the ZIP again, extract it over the old folder and run `install_windows.bat` / `install_mac.command`.)

@@ -1,0 +1,22 @@
+const { chromium } = require("playwright");
+const out = process.argv[2] || "/tmp/shots";
+const base = "http://127.0.0.1:8765/?t=demo";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const b = await chromium.launch();
+  const p = await (await b.newContext({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2 })).newPage();
+  const errors = []; p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await p.goto(base); await p.waitForSelector("#go"); await p.click("#chg"); await p.selectOption("#tpl", "meeting"); await sleep(200);
+  await p.screenshot({ path: `${out}/20-home-style.png` });
+  await p.click("#go"); await p.waitForSelector("#stop", { timeout: 15000 });
+  await p.click('[data-t="notes"]'); await p.fill("#mine", "- Ask Prof about lease term for short leases\n- Exam: IFRS 16 journal entries"); await sleep(900);
+  await p.screenshot({ path: `${out}/21-recording-my-notes.png` });
+  await p.click('[data-t="transcript"]'); await p.waitForSelector("#tr .line", { timeout: 25000 });
+  await p.click("#stop"); await p.waitForFunction(() => document.querySelector(".notes h2") && !document.querySelector(".notes.caret"), null, { timeout: 40000 });
+  await sleep(500);
+  const tpl = await p.inputValue("#tpl"); console.log("note style on finished note:", tpl);
+  await p.screenshot({ path: `${out}/22-finished-style-select.png` });
+  await p.goto(base + "#/settings"); await sleep(300); await p.evaluate(() => window.scrollTo(0, 0));
+  await p.locator("#template").scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/23-settings-style.png` });
+  console.log("errors:", JSON.stringify(errors)); await b.close();
+})().catch((e) => { console.error("FAILED", e); process.exit(1); });

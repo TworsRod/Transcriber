@@ -202,3 +202,32 @@ def search(query, sessions, limit=300):
                 if len(hits) >= limit:
                     return hits
     return hits
+
+
+def recover_interrupted(root=None):
+    """Finish recordings the app never got to close (crash, power cut). Returns their folder names."""
+    from . import audio
+    root = Path(root) if root else config.DATA_DIR
+    fixed = []
+    for d in root.iterdir() if root.exists() else []:
+        mj = d / "meta.json"
+        if not (d.is_dir() and mj.exists()):
+            continue
+        try:
+            s = Session.load(d)
+        except (OSError, ValueError):
+            continue
+        if not s.meta.get("recording"):
+            continue
+        parts = sorted(d.glob("audio_*.wav"))
+        for p in parts:
+            audio.repair_wav(p)
+        if parts and not s.has_audio:
+            audio.mix_wavs(parts, s.audio_path)
+        if s.has_audio:
+            s.meta["duration"] = max(s.meta.get("duration", 0), audio.wav_duration(s.audio_path))
+        s.meta["recording"] = False
+        s.meta["recovered"] = True
+        s.save()
+        fixed.append(d.name)
+    return fixed

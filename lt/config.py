@@ -30,6 +30,9 @@ DEFAULT_SETTINGS = {
     "use_computer": True,
     "use_mic": True,
     "auto_notes": True,
+    "template": "lecture",
+    "battery_saver": True,
+    "bench_model": "",
 }
 
 
