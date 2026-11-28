@@ -688,3 +688,34 @@ def test_settings_are_kept_per_computer(tmp_path, monkeypatch):
     assert m["whisper_model"] == "base" and m["language"] != 5 and "evil" not in m
     monkeypatch.setattr(config, "_machine", [])
     assert len(config.machine_id()) == 12
+
+
+def test_short_or_trivial_talk_never_reaches_the_ai(monkeypatch):
+    from lt import llm
+    def boom(*a, **k):
+        raise AssertionError("the AI must not be asked about a few words")
+    monkeypatch.setattr(llm, "generate", boom)
+    assert llm.recap("Hey hey hey. What are you doing?", "m") == llm.NOT_MUCH
+    assert llm.recap("", "m") == llm.NOT_MUCH
+    # every prompt that summarises a transcript tells the model to stick to it
+    for p in (llm.NOTES_PROMPT, llm.ROLLING_PROMPT, llm.RECAP_PROMPT, llm.CHAPTERS_PROMPT):
+        assert "only" in p.lower() and "mitochond" not in p.lower()
+
+
+def test_notes_are_not_written_from_a_few_words(tmp_path, monkeypatch):
+    from lt import llm, state, store
+    s = store.Session.create(module="", language="en")
+    s.add_segment(0, 2, "Hey hey hey", source="Mic")
+    def boom(*a, **k):
+        raise AssertionError("no AI call expected")
+    monkeypatch.setattr(llm, "generate", boom)
+    monkeypatch.setattr(llm, "check_model", boom)
+    a = state.AppState()
+    a.session = lambda sid: s
+    job = a.make_notes("x", quiet=True)
+    import time
+    for _ in range(50):
+        if job["done"]:
+            break
+        time.sleep(0.1)
+    assert job["done"] and not job["error"] and not s.read_text("notes.md")

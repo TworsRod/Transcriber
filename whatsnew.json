@@ -1,5 +1,12 @@
 [
   {
+    "v": "2.22.1",
+    "items": [
+      "Fixed: \"What did I miss?\" could make up a topic (it once talked about mitochondria) when very little had been said. With only a few words it now says \"Not much has been said yet\" without asking the AI.",
+      "Notes are not written from a few words either, and every AI prompt now tells the model to stick to what was said. The AI also runs a little more strictly (lower randomness)."
+    ]
+  },
+  {
     "v": "2.22.0",
     "items": [
       "Settings are now kept separately for each computer. Things like your microphone, speech model, graphics card, folders and display choices no longer get overwritten when the same data folder is used on a PC and a Mac. Your existing settings carry over automatically.",
