@@ -82,6 +82,8 @@ def fake_generate(model, prompt, timeout=0, on_token=None, max_tokens=None, shou
         text = '[{"title": "Read chapter 7", "date": "2026-12-05"}]'
     elif "zoned out" in prompt:
         text = "- Lessees now put almost every lease on the balance sheet."
+    elif "MM:SS | Title" in prompt:
+        text = "00:00 | Why leases changed\n00:14 | The liability\n00:28 | Next week"
     elif "comma-separated list" in prompt:
         text = "IFRS 16, right-of-use asset, lease liability, incremental borrowing rate"
     else:
@@ -119,5 +121,12 @@ def install(root, pace=0.25):
         audio.write_wav(s.audio_path, np.random.default_rng(3).standard_normal(16000 * 3).astype(np.float32) * 0.05)
         if notes:
             s.write_text("notes.md", NOTES)
+        if title.startswith("Lease"):  # one note comes with captured slides and chapters, so the screens can be checked
+            from PIL import Image
+            (s.folder / "slides").mkdir()
+            for n, colour in enumerate([(30, 80, 120), (120, 60, 40)], 1):
+                Image.new("RGB", (640, 360), colour).save(s.folder / "slides" / f"slide_{n:03d}.jpg")
+            s.write_text("slides.json", '[{"t": 0, "file": "slide_001.jpg"}, {"t": 14, "file": "slide_002.jpg"}]')
+            s.write_text("chapters.json", '[{"t": 0, "title": "Why leases changed"}, {"t": 14, "title": "The liability"}, {"t": 28, "title": "Next week"}]')
         s.save()
     return root

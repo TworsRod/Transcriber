@@ -10,12 +10,13 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import sys
 import urllib.request
 import webbrowser
 from pathlib import Path
 
-from lt import config, engine, web
+from lt import tray, config, engine, web
 
 RUNNING = config.DATA_DIR / ".running.json"
 
@@ -77,12 +78,26 @@ def main():
     port = httpd.server_address[1]
     RUNNING.write_text(json.dumps({"port": port, "token": state.token}))
     url = f"http://127.0.0.1:{port}/?t={state.token}"
+    icon = None
+    if state.settings.get("tray", True):
+        try:
+            icon = tray.make(state, lambda: open_window(url))
+        except Exception:
+            icon = None  # no icon is fine: the app works the same without it
+    state.tray_on = icon is not None  # with an icon the app stays in the corner after the window closes
     web.watch_window(state, httpd)
     engine.preload(state.settings.get("whisper_model", "auto"))  # warm up while the window opens
     open_window(url)
-    print(f"Live Transcriber is running. If no window opened, go to:\n{url}\n(Close the window to quit.)")
+    print(f"Live Transcriber is running. If no window opened, go to:\n{url}\n"
+          + ("(Close the window and it stays in the corner of the screen. Use its icon to quit.)" if icon else "(Close the window to quit.)"))
     try:
-        httpd.serve_forever()
+        if icon is not None and sys.platform == "darwin":
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            icon.run()  # the Mac menu bar must be run from the main thread
+        else:
+            if icon is not None:
+                icon.run_detached()
+            httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:

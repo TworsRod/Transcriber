@@ -90,6 +90,10 @@ The speech model is picked automatically for your computer. If text lags, Settin
 
 v2.6 cuts the wait before a line appears in noisy rooms (about 7 s down to about 2 s in my test), drops duplicate text when mic and speaker pick up the same speech, switches to a quicker mode if transcribing falls behind, frees the speech model's memory when idle, and keeps long transcripts smooth. `tests/bench.py` and `tests/ui_bench.js` measure it.
 
+## Slide capture (optional, off by default)
+
+Turn on "Capture the lesson's slides" before recording. The app finds the Zoom or Teams window by itself (or another program that is playing the lesson's sound) and saves a picture of **that one window** whenever the slide changes. It never captures your screen or other windows, so browsing elsewhere is not recorded. If the window is minimised or closed it stops and waits; it never falls back to the screen. If the lesson plays in a browser tab it shows a heads-up, and it pauses whenever you switch to another tab. Pictures are saved only inside that note's folder and are deleted with the note. On a Mac, allow Screen Recording for the app in System Settings the first time.
+
 ## What the app connects to
 Nothing is paid, and there are no accounts, ads or trackers. The window uses only fonts already on your computer and no outside styles, scripts or icons. The only outside connections are:
 - **Your own computer:** the app window talks to the app (127.0.0.1) and the app talks to Ollama (127.0.0.1). This never leaves the machine.

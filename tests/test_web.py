@@ -205,3 +205,46 @@ def test_app_stays_open_while_work_runs(tmp_path):
             break
         orig_sleep(0.5)
     assert state.quit_event.is_set()
+
+
+def test_recording_with_slide_capture_on_unsupported_computer_still_works(tmp_path):
+    """On Linux (and in CI) slide capture can't run; the recording itself must be unaffected."""
+    fakes.install(tmp_path, pace=0.002)
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    try:
+        _call(port, "/api/record/start", {"mic": True, "computer": False, "module": "ACC201", "slides": True})
+        time.sleep(3)
+        _, b = _call(port, "/api/state")
+        assert json.loads(b)["recording"]
+        _call(port, "/api/record/stop", {})
+        for _ in range(100):
+            time.sleep(0.2)
+            if not state.recording:
+                break
+        assert not state.recording
+        _, b = _call(port, "/api/sessions")
+        sid = json.loads(b)["sessions"][0]["id"]
+        d = json.loads(_call(port, f"/api/session/{sid}")[1])
+        assert d["slides"] is not None and d["segments"]
+        try:
+            _call(port, f"/api/session/{sid}/slide/..%2F..%2Fsettings.json")
+            assert False
+        except urllib.error.HTTPError as e:
+            assert e.code in (400, 404)
+    finally:
+        httpd.shutdown()
+
+
+def test_word_export_includes_slides(tmp_path):
+    import zipfile
+    fakes.install(tmp_path, pace=0.002)
+    from lt import config, exporters, store
+    meta = next(m for m in store.list_metas() if m.get("title", "").startswith("Lease"))
+    sess = store.Session.load(config.DATA_DIR / meta["id"])
+    assert sess is not None
+    out = exporters.export(sess, tmp_path / "x.docx", sess.read_text("notes.md"), False)
+    with zipfile.ZipFile(out) as z:
+        assert sum(n.startswith("word/media/") for n in z.namelist()) == 2

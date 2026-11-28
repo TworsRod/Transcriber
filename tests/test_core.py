@@ -335,3 +335,94 @@ def test_gpu_never_blocks_cpu(monkeypatch):
     monkeypatch.setitem(sys.modules, "ctranslate2", FakeCT)
     r = gpu.status("small", refresh=True)
     assert r["ok"] is False and "cublas64_12.dll" in r["summary"]
+
+
+def test_chapters_parse_and_blocks():
+    from lt import llm
+    reply = "Here you go:\n00:00 | Intro\n**05:30** - Lease basics\n04:00 | out of order\n12:10 | Journal entries\n99:00 | too late\nnot a line"
+    ch = llm.parse_chapters(reply, 1800)
+    assert [c["t"] for c in ch] == [0, 330, 730] and ch[1]["title"] == "Lease basics"
+    assert llm.parse_chapters("00:10 | Only one", 600) == []
+    segs = [{"t0": i * 30, "t1": i * 30 + 25, "text": f"word{i} " * 80} for i in range(40)]
+    blocks = llm.chapter_blocks(segs, 1200)
+    assert blocks.count("[") == 20 and len(blocks.split()) < 1500
+
+
+def test_window_choice_is_automatic_and_never_arbitrary():
+    from lt import windowcap as wc
+    wins = [{"id": 1, "app": "notepad.exe", "title": "private.txt", "w": 900, "h": 700, "pid": 5},
+            {"id": 2, "app": "chrome.exe", "title": "Bank - Google Chrome", "w": 1400, "h": 900, "pid": 6},
+            {"id": 3, "app": "Zoom.exe", "title": "Zoom Meeting", "w": 1280, "h": 720, "pid": 7},
+            {"id": 4, "app": "Zoom.exe", "title": "Zoom", "w": 400, "h": 300, "pid": 7}]
+    w, why = wc.find_lesson_window(wins, playing=[])
+    assert w["id"] == 3 and why == "app"
+    w, why = wc.find_lesson_window(wins[:2], playing=["notepad"])
+    assert w["id"] == 1 and why == "audio"
+    w, why = wc.find_lesson_window(wins[:2], playing=[])   # nothing known is playing: never guess
+    assert w is None
+    assert wc.is_browser("msedge.exe") and not wc.is_browser("Zoom.exe")
+    assert wc.browser_tab_key("Lecture 3 - YouTube and 2 more pages - Personal - Microsoft Edge") == "lecture 3 - youtube"
+
+
+def test_windows_and_mac_backends_never_crash():
+    """On the real Windows/macOS test machines this exercises the actual window APIs (listing and grabbing)."""
+    from lt import windowcap as wc
+    wins = wc.list_windows()
+    assert isinstance(wins, list)
+    for w in wins[:3]:
+        img = wc.grab(w)
+        assert img is None or img.size[0] > 0
+
+
+def test_slide_watcher_saves_changes_only_and_pauses_when_hidden(tmp_path):
+    from PIL import Image
+    from lt import slides
+    state = {"img": Image.new("RGB", (640, 360), (255, 255, 255)), "alive": True, "title": "Lesson - Google Chrome"}
+    clock = {"t": 0.0}
+    log = []
+    win = {"id": 1, "app": "chrome.exe", "title": "Lesson - Google Chrome", "w": 640, "h": 360}
+    w = slides.SlideWatcher(tmp_path, lambda: clock["t"], log.append, interval=99, finder=lambda: (win, "audio"),
+                            grab=lambda _w: state["img"] if state["alive"] else None, alive=lambda _w: state["alive"],
+                            title_of=lambda _w: state["title"])
+    (tmp_path / "slides").mkdir()
+    def step(dt=7):
+        clock["t"] += dt
+        w.last_search = 0
+        w.tick()
+    step(); step()                                   # first slide is saved once; the same picture again is ignored
+    assert len(w.saved) == 1
+    state["img"] = Image.new("RGB", (640, 360), (10, 10, 10)); step()   # changed, but not steady yet
+    assert len(w.saved) == 1
+    step(); assert len(w.saved) == 2                 # steady: saved
+    state["title"] = "Bank - Google Chrome"; state["img"] = Image.new("RGB", (640, 360), (200, 0, 0))
+    step(); step(); assert len(w.saved) == 2         # another tab in the same browser: nothing captured
+    assert "another tab" in log[-1]
+    state["title"] = "Lesson - Google Chrome"; state["alive"] = False
+    step(); assert "paused" in log[-1] and len(w.saved) == 2   # hidden window: nothing captured, no screen fall-back
+    assert slides.load(tmp_path)[0]["file"] == "slide_001.jpg" and (tmp_path / "slides" / "slide_002.jpg").exists()
+
+
+def test_tray_menu_follows_recording_state_and_survives_missing_screen():
+    import threading
+    from lt import tray
+
+    class St:
+        recording, starting = False, False
+        settings = {"use_mic": True, "use_computer": False, "module": "ACC201", "capture_slides": False}
+        quit_event = threading.Event()
+        calls = []
+        def start_recording(self, *a, **k): self.calls.append(("start", a, k)); self.recording = True
+        def stop_recording(self): self.calls.append("stop"); self.recording = False
+    s = St()
+    assert tray.menu_items(s)[1] == ("Start recording", "start")
+    opened = []
+    assert tray.do(s, "start", lambda: opened.append(1)) == "" and s.calls[0][1][2] == "ACC201" and opened
+    assert tray.menu_items(s)[1] == ("Stop recording", "stop")
+    tray.do(s, "stop", lambda: None)
+    assert s.calls[-1] == "stop"
+    s.start_recording = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("No microphone found."))
+    assert tray.do(s, "start", lambda: None) == "No microphone found."   # problems are shown, not crashed on
+    tray.do(s, "quit", lambda: None)
+    assert s.quit_event.is_set()
+    icon = tray.make(s, lambda: None)      # None on Linux; a real icon object on Windows/Mac
+    assert icon is None or hasattr(icon, "run")
