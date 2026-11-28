@@ -26,6 +26,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python tools/build_bundle.py ${{ matrix.kind }} dist
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
           name: bundle-${{ matrix.kind }}

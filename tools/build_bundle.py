@@ -61,8 +61,11 @@ def windows(out):
 def mac(out):
     root = out / "Live Transcriber"
     copy_app(root)
+    hdr = {"User-Agent": "bundle-build"}
+    if os.environ.get("GITHUB_TOKEN"):
+        hdr["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]  # avoids the anonymous rate limit
     api = json.load(urllib.request.urlopen(urllib.request.Request(
-        "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest", headers={"User-Agent": "bundle-build"})))
+        "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest", headers=hdr)))
     asset = next(a for a in api["assets"] if "cpython-3.12" in a["name"] and "aarch64-apple-darwin-install_only.tar.gz" in a["name"])
     fetch(asset["browser_download_url"], out / "py.tgz")
     with tarfile.open(out / "py.tgz") as t:
