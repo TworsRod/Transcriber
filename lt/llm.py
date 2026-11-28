@@ -203,3 +203,36 @@ def suggest_terms(text, model, max_words=2500):
     raw = generate(model, TERMS_PROMPT.format(text=" ".join(words)), timeout=600)
     items = [t.strip(" -•*\t\"'.") for t in raw.replace("\n", ",").split(",")]
     return [t for t in items if 1 < len(t) <= 40][:60]
+
+
+RECAP_PROMPT = """The student zoned out for a moment in a {kind}. In at most 4 short bullets, say what was just covered in this part of the transcript. Plain words, no introduction.
+
+{text}
+"""
+
+DEADLINES_PROMPT = """From these notes, list every task or deadline that has a specific date. Today is {today} (use it to work out dates like "next Friday").
+Output ONLY a JSON list like [{{"title": "Read chapter 7", "date": "2026-12-05"}}]. Output [] if there are none. Do not guess dates.
+
+Notes:
+{text}
+"""
+
+
+def recap(text, model, kind="lecture"):
+    return generate(model, RECAP_PROMPT.format(kind=kind, text=text), max_tokens=250)
+
+
+def deadlines(text, today, model):
+    """[(title, 'YYYY-MM-DD')] found in the notes."""
+    import re
+    raw = generate(model, DEADLINES_PROMPT.format(text=text[:6000], today=today), max_tokens=400)
+    m = re.search(r"\[.*\]", raw, re.S)
+    try:
+        items = json.loads(m.group(0)) if m else []
+    except ValueError:
+        return []
+    out = []
+    for it in items:
+        if isinstance(it, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(it.get("date", ""))) and it.get("title"):
+            out.append((str(it["title"])[:120], it["date"]))
+    return out

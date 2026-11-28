@@ -187,3 +187,23 @@ def test_selftest_storage_and_long_notes(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0, **kw: seen.append(p) or "ok")
     llm.make_notes("word " * 6000, "m")
     assert len(seen) == 4 and "overall summary" in seen[-1]
+
+
+def test_history_ics_and_flags(tmp_path, monkeypatch):
+    from lt import exporters, llm
+    s = store.Session.create("X", root=tmp_path)
+    s.save_notes("first")
+    s.save_notes("second", force=True)
+    s.save_notes("third", force=True)
+    v = s.versions()
+    assert len(v) == 2 and s.read_text("notes.md") == "third"
+    s.restore_version(v[-1]["id"])
+    assert s.read_text("notes.md") == "first"
+    ics = exporters.to_ics([("Read ch 7, part 1", "2026-12-05")])
+    assert "DTSTART;VALUE=DATE:20261205" in ics and "DTEND;VALUE=DATE:20261206" in ics and "ch 7\\, part" in ics
+    monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0, **kw: 'Sure: [{"title": "Essay", "date": "2026-12-01"}, {"title": "bad", "date": "soon"}]')
+    assert llm.deadlines("x", "2026-11-28", "m") == [("Essay", "2026-12-01")]
+    from lt import web
+    s.meta["flags"] = [20.0]
+    s.add_segment(0, 3, "intro", "M"); s.add_segment(10, 18, "this will be tested", "M"); s.add_segment(60, 70, "later", "M")
+    assert web.flagged_lines(s) == ["this will be tested"]

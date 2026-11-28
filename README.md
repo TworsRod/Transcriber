@@ -75,6 +75,9 @@ The speech model is picked automatically for your computer. If text lags, Settin
 **Reliability:** Settings > Test my setup checks mic, computer audio, Ollama and speed in plain words. While recording, a level meter shows sound is coming in, and you get a warning if nothing is heard in the first 10 seconds. Long lectures (over about 2,500 words) get part-by-part notes plus an overall summary on top.
 **Privacy and storage:** Settings shows what's stored and how big it is, can delete audio older than 30 days (keeping text), and can wipe everything (you must type DELETE). The window title and red dot show whenever it's recording.
 
+**While recording:** **Flag this** (or Alt+F) marks "this will be tested"; flagged moments are starred in the transcript and made sure to appear in the notes. **What did I miss?** gives a short recap of the last few minutes. Alt+R starts/stops, Alt+N jumps to your own notes, Alt+/ searches (Option on a Mac).
+**Search** finds words across every transcript and jumps to that lecture at that time. **Share > Deadlines to calendar (.ics)** turns dated tasks in your notes into a calendar file. **More > Notes history** restores earlier versions after a rewrite.
+
 **Add a recording or transcript:** the links under the Start button transcribe an audio/video file (mp3, m4a, wav, mp4, mov...) or add a text/Word/PDF transcript to your notes.
 
 **Updating:** Settings > Check for updates > Update now, then quit and reopen. Your notes are never touched. (Needs the GitHub project to be public. If it's private, download the ZIP again, extract it over the old folder and run `install_windows.bat` / `install_mac.command`.)

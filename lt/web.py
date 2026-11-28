@@ -310,6 +310,10 @@ class AppState:
         terms = proj.terms[:80] if proj.exists else None
         template = sess.meta.get("template") or self.settings.get("template", "lecture")
         mine = sess.read_text("my_notes.md")
+        flagged = flagged_lines(sess)
+        if flagged:
+            mine += ("\nMoments the student flagged as important while listening. Make sure each is covered, "
+                     "and mark it with a star (⭐):\n" + "\n".join(f"- {t}" for t in flagged))
 
         def fn(progress):
             try:
@@ -324,7 +328,7 @@ class AppState:
             self.hub.publish("notes_start", id=sid)
             notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine,
                                    on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
-            sess.write_text("notes.md", notes + "\n")
+            sess.save_notes(notes + "\n", force=True)
             return "ok"
         return self.start_job("notes", sid, fn)
 
@@ -370,6 +374,16 @@ def open_folder(path):
         subprocess.run(["open", path])
     else:
         subprocess.run(["xdg-open", path])
+
+
+def flagged_lines(sess):
+    """Transcript lines near each moment the student pressed Flag."""
+    out = []
+    for t in sess.meta.get("flags", []):
+        for g in sess.segments:
+            if g["t1"] >= t - 15 and g["t0"] <= t + 3 and g["text"] not in out:
+                out.append(g["text"])
+    return out
 
 
 def meta_card(m):
@@ -547,6 +561,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"id": sess.folder.name})
         if parts == ["record", "stop"] and m == "POST":
             return self._json({"id": a.stop_recording()})
+        if parts == ["record", "flag"] and m == "POST":
+            if not a.rec or a.starting:
+                raise ApiError("Not recording.")
+            t = round(time.time() - a.rec_started, 1)
+            a.rec.meta.setdefault("flags", []).append(t)
+            a.rec.save_soon()
+            return self._json({"t": t})
         if parts == ["record", "module"] and m == "POST":
             mod = (self._body_json().get("module") or "").strip()
             if a.rec:
@@ -678,6 +699,7 @@ class Handler(BaseHTTPRequestHandler):
                 "live": live, "speakers": diarize.speakers_in(s), "my_notes": s.read_text("my_notes.md"),
                 "people": projects.Project(s.meta.get("module", "")).people,
                 "writing_notes": a.busy_with(sid, "notes"),
+                "flags": s.meta.get("flags", []),
             })
         if rest == ["meta"] and m == "POST":
             b = self._body_json()
@@ -693,13 +715,37 @@ class Handler(BaseHTTPRequestHandler):
             s.write_text("my_notes.md", self._body_json().get("text", ""))
             return self._json({"ok": True})
         if rest == ["notes"] and m == "POST":
-            s.write_text("notes.md", self._body_json().get("text", ""))
+            s.save_notes(self._body_json().get("text", ""))
             self.app.hub.publish("sessions")
             return self._json({"ok": True})
         if len(rest) == 2 and rest[0] == "translation" and m == "GET":
             if not re.fullmatch(r"[a-z0-9_]+", rest[1]):
                 raise ApiError("Not found", 404)
             return self._json({"text": s.read_text(f"translation_{rest[1]}.md")})
+        if rest == ["versions"] and m == "GET":
+            return self._json({"versions": s.versions()})
+        if rest == ["restore"] and m == "POST":
+            try:
+                s.restore_version(self._body_json().get("id", ""))
+            except ValueError as e:
+                raise ApiError(str(e), 404)
+            return self._json({"ok": True})
+        if rest == ["recap"] and m == "POST":
+            if not s.segments:
+                raise ApiError("Nothing has been said yet.")
+            end = s.segments[-1]["t1"]
+            text = " ".join(g["text"] for g in s.segments if g["t1"] >= end - 240)
+            llm.check_model(a.notes_model())
+            return self._json({"text": llm.recap(text, a.notes_model(), (s.meta.get("template") or "lecture"))})
+        if rest == ["deadlines.ics"] and m == "GET":
+            notes = s.read_text("notes.md")
+            if not notes.strip():
+                raise ApiError("Write the notes first, then export their deadlines.")
+            llm.check_model(a.notes_model())
+            items = llm.deadlines(notes, s.meta.get("created", "")[:10], a.notes_model())
+            if not items:
+                raise ApiError("No tasks with a clear date were found in these notes.")
+            return self._send(200, exporters.to_ics(items, s.folder.name).encode("utf-8"), "text/calendar; charset=utf-8")
         if rest == ["make-notes"] and m == "POST":
             return self._json(a.make_notes(sid))
         if rest == ["translate"] and m == "POST":

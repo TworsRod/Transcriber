@@ -170,3 +170,20 @@ def default_filename(session, ext):
     base = re.sub(r"[^A-Za-z0-9_-]+", "_", base).strip("_") or "notes"
     day = session.meta.get("created", datetime.now().isoformat())[:10]
     return f"{base}_{day}{ext}"
+
+
+def to_ics(items, uid_seed="lt"):
+    """items: [(title, 'YYYY-MM-DD')] -> an all-day-event calendar file (opens in Google/Apple/Outlook calendars)."""
+    import uuid
+    from datetime import timedelta
+    def esc(t):
+        return t.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", " ")
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%SZ")
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Live Transcriber//EN"]
+    for title, day in items:
+        d = datetime.strptime(day, "%Y-%m-%d")
+        lines += ["BEGIN:VEVENT", f"UID:{uuid.uuid5(uuid.NAMESPACE_URL, uid_seed + title + day)}@live-transcriber",
+                  f"DTSTAMP:{stamp}", f"DTSTART;VALUE=DATE:{d:%Y%m%d}", f"DTEND;VALUE=DATE:{d + timedelta(days=1):%Y%m%d}",
+                  f"SUMMARY:{esc(title)}", "END:VEVENT"]
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"

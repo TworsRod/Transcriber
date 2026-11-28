@@ -135,9 +135,9 @@ async function reloadNote() {
 /* ---------- rail, banner, recording pill */
 function paintRail() {
   const list = $("#note-list");
-  const cur = (location.hash.match(/^#\/n\/([^/]+)/) || [])[1];
+  const cur = (location.hash.match(/^#\/n\/([^/@]+)/) || [])[1];
   if (S.hits) {
-    list.innerHTML = S.hits.length ? S.hits.map((h) => `<a class="note-item" href="#/n/${encodeURIComponent(h.id)}"><span class="t">${esc(h.title || h.module || "Note")}</span><span class="m">${h.created ? esc(when(h.created)) : ""}</span><span class="hit-text">${esc(h.text)}</span></a>`).join("")
+    list.innerHTML = S.hits.length ? S.hits.map((h) => `<a class="note-item" href="#/n/${encodeURIComponent(h.id)}${h.t0 != null ? "@" + h.t0 : ""}"><span class="t">${esc(h.title || h.module || "Note")}</span><span class="m">${h.created ? esc(when(h.created)) : ""}${h.t0 != null ? " · " + fmtTime(h.t0) : ""}</span><span class="hit-text">${esc(h.text)}</span></a>`).join("")
       : `<p class="empty-list">Nothing matches "${esc(S.query)}".</p>`;
     return;
   }
@@ -162,7 +162,7 @@ function paintBanner() {
 function paintPill() {
   const el = $("#rec-pill"), id = S.recordingId;
   document.title = id ? "● Recording - Live Transcriber" : "Live Transcriber";
-  const here = location.hash === "#/n/" + id;
+  const here = location.hash.split("@")[0] === "#/n/" + id;
   if (!id || here) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
   el.innerHTML = `<a class="rec-link" href="#/n/${encodeURIComponent(id)}"><span class="dot pulse"></span>Recording, back to note</a>`;
@@ -178,7 +178,7 @@ function route(force) {
   let m;
   S.N = h.startsWith("#/n/") ? S.N : null;
   document.querySelectorAll(".rail-foot a").forEach((a) => a.toggleAttribute("aria-current", a.getAttribute("href") === h.split("?")[0]));
-  if ((m = h.match(/^#\/n\/([^/]+)/))) return openNote(decodeURIComponent(m[1]), force);
+  if ((m = h.match(/^#\/n\/([^/@]+)(?:@([\d.]+))?/))) return openNote(decodeURIComponent(m[1]), force, m[2] ? parseFloat(m[2]) : null);
   if (h === "#/settings") return settingsView();
   if (h === "#/modules") return modulesView();
   if (h === "#/ask") return askView();
@@ -241,8 +241,8 @@ async function addFile(file, kind) {
 }
 
 /* ---------- a note */
-async function openNote(id, force) {
-  if (S.N && S.N.id === id && !force) { paintRail(); paintPill(); return; }
+async function openNote(id, force, jump) {
+  if (S.N && S.N.id === id && !force) { paintRail(); paintPill(); if (jump != null) doJump(jump); return; }
   let d;
   try { d = await api("/api/session/" + encodeURIComponent(id)); } catch (e) { fail(e); location.hash = "#/"; return; }
   const live = d.live;
@@ -264,6 +264,15 @@ async function openNote(id, force) {
   $("#title").onchange = (e) => saveMeta({ title: e.target.value });
   $("#mod").onchange = async (e) => { await saveMeta({ module: e.target.value }); if (S.N && S.N.data.live) api("/api/record/module", { body: { module: e.target.value } }).catch(() => {}); };
   paintAll(); paintRail(); paintPill();
+  if (jump != null) doJump(jump);
+}
+function doJump(t) {  // from a search result: show that line and cue the audio there
+  const N = S.N; if (!N) return;
+  N.tab = "transcript"; paintTabs(); paintActions(); paintBody();
+  const segs = N.data.segments; let idx = 0;
+  for (let i = 0; i < segs.length; i++) { if (segs[i].t0 <= t + 0.2) idx = i; else break; }
+  const l = $("#ln" + idx); if (l) { l.scrollIntoView({ block: "center" }); l.classList.add("playing"); }
+  const a = $("#aud"); if (a) { a.addEventListener("loadedmetadata", () => { a.currentTime = t; }, { once: true }); if (a.readyState > 0) a.currentTime = t; }
 }
 async function saveMeta(b) {
   try { await api(`/api/session/${encodeURIComponent(S.N.id)}/meta`, { body: b }); Object.assign(S.N.data.meta, b); loadSessions(); } catch (e) { fail(e); }
@@ -278,9 +287,13 @@ function paintLivebar() {
   const N = S.N, el = $("#livebar"); if (!el) return;
   if (!N || !N.data.live) { el.innerHTML = ""; return; }
   const starting = !S.started;
-  el.innerHTML = `<div class="livebar"><span class="dot pulse"></span><span class="timer" id="timer">${starting ? "" : fmtTime(Date.now() / 1000 - S.started)}</span><span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><button class="btn btn-primary" id="stop" type="button">Stop</button></div>`;
+  el.innerHTML = `<div class="livebar"><span class="dot pulse"></span><span class="timer" id="timer">${starting ? "" : fmtTime(Date.now() / 1000 - S.started)}</span><span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><button class="btn" id="flag" type="button">Flag this</button><button class="btn" id="recap" type="button">What did I miss?</button><button class="btn btn-primary" id="stop" type="button">Stop</button></div><div id="recap-out" aria-live="polite"></div>`;
+  $("#flag").onclick = flagNow;
+  $("#recap").onclick = async () => { const o = $("#recap-out"); o.innerHTML = `<div class="answer"><span class="caret">Catching up</span></div>`;
+    try { const r = await api(`/api/session/${encodeURIComponent(N.id)}/recap`, { body: {} }); o.innerHTML = `<div class="answer">${md(r.text)}</div>`; } catch (e) { o.innerHTML = ""; fail(e); } };
   $("#stop").onclick = async () => { $("#stop").disabled = true; try { await api("/api/record/stop", { body: {} }); } catch (e) { fail(e); $("#stop").disabled = false; } };
 }
+async function flagNow() { try { const r = await api("/api/record/flag", { body: {} }); if (S.N) (S.N.data.flags = S.N.data.flags || []).push(r.t); toast("Flagged. It will be starred in your notes.", "info", 1800); paintTranscript(); } catch (e) { fail(e); } }
 setInterval(() => { const t = $("#timer"); if (t && S.started) t.textContent = fmtTime(Date.now() / 1000 - S.started); }, 1000);
 
 function paintTabs() {
@@ -317,11 +330,13 @@ function menuHtml() {
   const id = encodeURIComponent(N.id);
   if (N.menu === "share") return `<div class="menu" role="menu" id="menu">
     <a role="menuitem" data-ex="docx" href="#">Word document</a><a role="menuitem" data-ex="pdf" href="#">PDF</a><a role="menuitem" data-ex="md" href="#">Markdown (for Notion)</a>
+    <button role="menuitem" id="ics" type="button">Deadlines to calendar (.ics)</button>
     <hr><button role="menuitem" id="copy" type="button">Copy notes</button>
     <hr><label class="check" style="padding:6px 10px"><input type="checkbox" id="inc" ${N.noTranscript ? "" : "checked"}><span>Include the transcript</span></label></div>`;
   return `<div class="menu" role="menu" id="menu">
     <button role="menuitem" data-p="translate" type="button">Translate</button>
     ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
+    ${d.notes.trim() ? `<button role="menuitem" data-p="history" type="button">Notes history</button>` : ""}
     <hr>${d.has_audio ? `<button role="menuitem" data-p="delaudio" type="button">Delete audio, keep text</button>` : ""}<button role="menuitem" class="danger" data-p="delete" type="button">Delete note</button></div>`;
 }
 function bindMenu() {
@@ -330,6 +345,8 @@ function bindMenu() {
     e.preventDefault(); const inc = $("#inc").checked; N.noTranscript = !inc;
     location.href = `/api/session/${encodeURIComponent(N.id)}/export?fmt=${a.dataset.ex}&transcript=${inc ? 1 : 0}`; N.menu = null; setTimeout(paintActions, 50);
   });
+  const ics = $("#ics"); if (ics) ics.onclick = async () => { N.menu = null; paintActions(); toast("Looking for dates in your notes...", "info", 2500);
+    try { const r = await fetch(`/api/session/${encodeURIComponent(N.id)}/deadlines.ics`); if (!r.ok) throw new Error((await r.json()).error); const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = "deadlines.ics"; a.click(); toast("Saved deadlines.ics. Open it to add them to your calendar."); } catch (e) { fail(e); } };
   const c = $("#copy"); if (c) c.onclick = async () => { try { await navigator.clipboard.writeText(N.data.notes || N.data.segments.map((g) => g.text).join("\n")); toast("Copied."); } catch (e) { toast("Couldn't copy. Select the text and copy it instead.", "error"); } N.menu = null; paintActions(); };
   document.querySelectorAll("#menu [data-p]").forEach((b) => b.onclick = () => { N.panel = b.dataset.p; N.menu = null; paintActions(); paintPanel(); });
 }
@@ -351,6 +368,12 @@ function paintPanel() {
       <button class="btn btn-primary" id="do" type="button">Label speakers</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
       <span class="hint">It listens to the saved audio and tags each line Speaker 1, Speaker 2 and so on. The first time it downloads about 35 MB. Giving the number makes it more accurate.</span></div>`;
     $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/speakers`, { body: { count: $("#cnt").value.trim() } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+  } else if (N.panel === "history") {
+    el.innerHTML = `<div class="section"><h2>Notes history</h2><ul class="files" id="vers"><li class="hint">Loading...</li></ul><button class="btn-text quiet" id="no" type="button">Close</button></div>`;
+    api(`/api/session/${encodeURIComponent(N.id)}/versions`).then((r) => {
+      $("#vers").innerHTML = r.versions.length ? r.versions.map((v) => `<li><span>${esc(when(v.when, true))}: ${esc(v.preview)}...</span><button class="btn-text" data-v="${v.id}" type="button">Restore</button></li>`).join("") : `<li class="hint">No earlier versions yet. One is kept each time notes are rewritten.</li>`;
+      document.querySelectorAll("[data-v]").forEach((b) => b.onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/restore`, { body: { id: b.dataset.v } }); toast("Restored. The version you replaced is in the history too."); N.panel = null; await reloadNote(); paintAll(); } catch (e) { fail(e); } });
+    }).catch(fail);
   } else if (N.panel === "delaudio") {
     el.innerHTML = `<div class="section"><p><strong>Delete the audio for this note?</strong> The transcript and notes stay. You won't be able to replay it.</p>
       <div class="row"><button class="btn btn-danger" id="do" type="button">Delete audio</button><button class="btn-text quiet" id="no" type="button">Keep it</button></div></div>`;
@@ -395,10 +418,11 @@ function paintNotes() {
 }
 function toggleEdit() { const N = S.N; N.editing = !N.editing; paintActions(); paintNotes(); }
 
+const isFlagged = (g, d) => (d.flags || []).some((t) => g.t1 >= t - 15 && g.t0 <= t + 3);
 function lineHtml(g, i, d) {
   const who = (d.meta.timeless ? "" : "") + (g.speaker || (multiSource(d) ? srcName(g.source) : ""));
   const time = d.meta.timeless ? "" : `<button class="time" type="button" data-i="${i}" ${d.has_audio ? `aria-label="Play from ${fmtTime(g.t0)}"` : "tabindex=\"-1\""}>${fmtTime(g.t0)}</button>`;
-  return `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div>${who ? `<span class="who">${esc(who)}</span>` : ""}${esc(g.text)}</div></div>`;
+  return `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<span class="who">${esc(who)}</span>` : ""}${esc(g.text)}</div></div>`;
 }
 const srcName = (l) => /\(computer audio\)$/.test(l) ? "Computer audio" : "Microphone";
 const multiSource = (d) => new Set(d.segments.map((g) => g.source)).size > 1;
@@ -550,6 +574,7 @@ function settingsView() {
   <section class="section"><h2>Help</h2>
     <details><summary>Record Zoom, Teams or videos on a Mac</summary><p>Macs can't record their own sound without a free helper. Install BlackHole 2ch from existential.audio/blackhole, open Audio MIDI Setup, press +, choose Create Multi-Output Device, tick your speakers and BlackHole 2ch, then pick that device under System Settings, Sound, Output while you record.</p></details>
     <details><summary>The notes don't appear</summary><p>Notes need Ollama. Open the Ollama app and leave it running, then press Write notes. First time only: in Terminal or Command Prompt run <code>ollama pull llama3.2:3b</code>.</p></details>
+    <details><summary>Keyboard shortcuts</summary><p>Alt+R starts or stops recording. Alt+F flags the moment you just heard. Alt+N jumps to your own notes while recording. Alt+/ goes to search. On a Mac, use Option instead of Alt.</p></details>
     <details><summary>The text lags behind the speaker</summary><p>Choose a smaller speech model above (base or tiny), or turn off "Show words as they're spoken". Keeping the microphone close helps more than any setting.</p></details>
     <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p></section>
   <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
@@ -569,6 +594,15 @@ function settingsView() {
   $("#chk").onclick = async () => { $("#upd-msg").textContent = "Checking..."; try { const r = await api("/api/update/check", { body: {} }); S.state.update = r.newer ? r.version : null; paintBanner(); $("#upd-msg").textContent = r.newer ? `Version ${r.version} is ready.` : "You're up to date."; $("#upd2").hidden = !r.newer; } catch (e) { $("#upd-msg").textContent = e.message; } };
   $("#upd2").onclick = applyUpdate;
 }
+
+/* ---------- keyboard shortcuts: Alt+R record/stop, Alt+F flag, Alt+N your notes, Alt+/ search (Option on a Mac) */
+document.addEventListener("keydown", (e) => {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.code === "KeyR") { e.preventDefault(); const stop = $("#stop"), go = $("#go"); if (stop) stop.click(); else if (go) go.click(); else if (S.recordingId) location.hash = "#/n/" + S.recordingId; else { location.hash = "#/"; setTimeout(() => { const g = $("#go"); if (g) g.click(); }, 150); } }
+  else if (e.code === "KeyF" && S.recordingId) { e.preventDefault(); flagNow(); }
+  else if (e.code === "KeyN" && S.N && S.N.data.live) { e.preventDefault(); selectTab("notes").then(() => { const m = $("#mine"); if (m) m.focus(); }); }
+  else if (e.code === "Slash") { e.preventDefault(); $("#search").focus(); }
+});
 
 /* ---------- start */
 $("#search").addEventListener("input", debounce(async (e) => {

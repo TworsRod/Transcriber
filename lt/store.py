@@ -149,6 +149,41 @@ class Session:
         p = self.folder / name
         return p.read_text(encoding="utf-8") if p.exists() else ""
 
+    HISTORY_KEEP = 20
+
+    def save_notes(self, text, force=False):
+        """Write notes.md, first keeping the old version so a rewrite can be undone."""
+        old = self.read_text("notes.md")
+        hist = self.folder / "notes_history"
+        if old.strip() and old != text:
+            hist.mkdir(exist_ok=True)
+            snaps = sorted(hist.glob("*.md"))
+            # typing edits snapshot at most every 5 minutes; a rewrite or restore (force) always does
+            if force or not snaps or time.time() - snaps[-1].stat().st_mtime > 300:
+                from datetime import timedelta
+                when = datetime.now()
+                while (hist / (when.strftime("%Y%m%d-%H%M%S") + ".md")).exists():
+                    when += timedelta(seconds=1)  # two quick saves in the same second
+                (hist / (when.strftime("%Y%m%d-%H%M%S") + ".md")).write_text(old, encoding="utf-8")
+                for extra in sorted(hist.glob("*.md"))[:-self.HISTORY_KEEP]:
+                    extra.unlink()
+        self.write_text("notes.md", text)
+
+    def versions(self):
+        hist = self.folder / "notes_history"
+        out = []
+        for f in sorted(hist.glob("*.md"), reverse=True) if hist.exists() else []:
+            t = f.read_text(encoding="utf-8")
+            out.append({"id": f.stem, "when": datetime.strptime(f.stem, "%Y%m%d-%H%M%S").isoformat(),
+                        "preview": " ".join(t.split())[:140]})
+        return out
+
+    def restore_version(self, vid):
+        f = self.folder / "notes_history" / f"{vid}.md"
+        if not re.fullmatch(r"\d{8}-\d{6}", vid) or not f.exists():
+            raise ValueError("That version no longer exists.")
+        self.save_notes(f.read_text(encoding="utf-8"), force=True)
+
     def write_text(self, name, text):
         (self.folder / name).write_text(text, encoding="utf-8")
 

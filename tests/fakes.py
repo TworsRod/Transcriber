@@ -75,6 +75,10 @@ def fake_generate(model, prompt, timeout=0, on_token=None, max_tokens=None, shou
         text = "Lessees recognise a right-of-use asset and a lease liability for almost every lease [1]."
     elif "Translate the following" in prompt:
         text = "## 摘要\n本讲介绍了 **IFRS 16**。"
+    elif "JSON list" in prompt:
+        text = '[{"title": "Read chapter 7", "date": "2026-12-05"}]'
+    elif "zoned out" in prompt:
+        text = "- Lessees now put almost every lease on the balance sheet."
     elif "comma-separated list" in prompt:
         text = "IFRS 16, right-of-use asset, lease liability, incremental borrowing rate"
     else:
