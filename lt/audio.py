@@ -40,6 +40,16 @@ class Segmenter:
         self.max_n = int(max_s * SAMPLE_RATE)
         self.pause_n = int(pause_s * SAMPLE_RATE)
         self.silence_rms = silence_rms
+        self.flushed = False  # set whenever the buffer was cut (even if the chunk was silent)
+
+    def peek(self):
+        """Snapshot of the speech so far in the current (unfinished) chunk, for live typing."""
+        if len(self.buf) < int(SAMPLE_RATE * 0.8):
+            return None
+        tail = self.buf[-SAMPLE_RATE:]
+        if float(np.sqrt(np.mean(tail ** 2))) < self.silence_rms:
+            return None
+        return self.consumed / SAMPLE_RATE, self.buf.copy()
 
     def feed(self, block):
         """Add audio; return (start_seconds, chunk) to transcribe, or None."""
@@ -54,6 +64,7 @@ class Segmenter:
 
     def flush(self):
         chunk, self.buf = self.buf, np.zeros(0, dtype=np.float32)
+        self.flushed = True
         start = self.consumed / SAMPLE_RATE
         self.consumed += len(chunk)
         if len(chunk) < SAMPLE_RATE * 0.5:

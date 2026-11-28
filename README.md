@@ -3,7 +3,8 @@
 Free, private, works offline. Nothing leaves your computer and nothing needs a subscription.
 
 **What it does**
-- Live transcription of your microphone (lectures) and/or computer audio (Zoom, Teams, videos), with timestamps
+- Live transcription of your microphone (lectures) and/or computer audio (Zoom, Teams, videos), with timestamps. Words appear greyed as they're spoken, like live typing, then settle into the finished sentence
+- Course materials per module: add the lecturer's slides/PDFs/Word files so names and jargon are spelled correctly, and notes and answers use them
 - Saves the audio too: click any line in a transcript to replay it from that point
 - Library of all your sessions by date and module, with search across everything
 - Import an existing audio or video recording and transcribe it
@@ -59,6 +60,10 @@ Windows needs nothing extra. The microphone works on both (allow microphone acce
 2. Press **Start**. Text appears after each pause in speech. Press **Stop** when done: the session opens in the Library.
 3. Optional: **Live notes** (every 5/10/15 min) writes short notes while you record. It needs a fairly fast computer because the AI runs at the same time as the transcriber.
 4. **Import audio/video file...** transcribes an existing recording (mp3, m4a, wav, mp4, mov...). Long files take a while.
+
+**Live typing:** while you speak, the words heard so far appear greyed and "type out", then the finished sentence replaces them. It re-listens about once a second, which costs extra processing. On a slower computer use `base` or `tiny`, or untick "Live typing": the app also switches it off by itself if it can't keep up, and sentences still appear as before.
+
+**Course materials tab (optional):** type the module name (the same one you use when recording, e.g. ACC201), press **Add files...** and pick the slides, PDFs, Word or PowerPoint files (scanned PDFs that are only pictures can't be read). The app finds the key terms on your computer and you can edit the list or press **Find more terms with AI** (needs Ollama). From then on, recordings for that module use those terms to spell things correctly, **Make notes** uses them too, and **Ask your lectures** can quote the slides as well as your transcripts.
 
 **Library tab**
 - Pick a session on the left. Search box = search every transcript.

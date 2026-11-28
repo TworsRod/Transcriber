@@ -25,6 +25,7 @@ DEFAULT_SETTINGS = {
     "module": "",
     "glossary": "",
     "translate_to_en": False,
+    "live_typing": True,
     "live_notes_min": 0,
     "use_computer": True,
     "use_mic": False,
