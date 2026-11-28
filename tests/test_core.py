@@ -107,14 +107,14 @@ def test_updater(tmp_path, monkeypatch):
         z.writestr("Transcriber-main/new.bat", "added"); z.writestr("Transcriber-main/requirements.txt", "numpy\n")
         z.writestr("Transcriber-main/lt/x.py", "x"); z.writestr("Transcriber-main/VERSION", "9.9.9")
     z_path = tmp_path / "z.zip"; z_path.write_bytes(zbuf.getvalue())
-    changed = updater.apply_update("file://" + str(z_path), app)
+    changed = updater.apply_update(z_path.as_uri(), app)
     assert (app / "app.py").read_text() == "new" and (app / "lt" / "x.py").exists()
     assert (app / "start.bat").read_text() == "OLDBAT" and (app / "new.bat").exists()
     assert (app / ".venv" / "keep").exists() and "requirements.txt" not in changed
     assert updater.vtuple("1.10.0") > updater.vtuple("1.9.2")
     bad = tmp_path / "bad.zip"
     with zipfile.ZipFile(bad, "w") as z: z.writestr("a/b.txt", "x")
-    try: updater.apply_update("file://" + str(bad), app); assert False
+    try: updater.apply_update(bad.as_uri(), app); assert False
     except RuntimeError: pass
     assert updater.update_available("http://127.0.0.1:1") is None
 
