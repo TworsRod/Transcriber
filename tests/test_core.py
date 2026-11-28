@@ -254,3 +254,32 @@ def test_backup_and_model_choice(tmp_path):
     except ValueError:
         pass
     assert [power.recommended_notes_model(g) for g in (4, 8, 16, 64)] == ["llama3.2:1b", "llama3.2:3b", "qwen2.5:7b", "qwen2.5:14b"]
+
+
+def test_export_pptx_docx_pdf(tmp_path):
+    from lt import exporters
+
+    class S:  # minimal stand-in: exporters only read meta, segments, who(), timed
+        meta = {"title": "Leases", "created": "2026-01-02T10:00:00", "duration": 60}
+        segments = []
+        timed = True
+
+        def who(self, seg):
+            return ""
+
+    notes = "# Leases\n- **Lessee** records a right-of-use asset\n" + "\n".join(f"- point {i}" for i in range(8))
+    groups = exporters.slide_groups(notes)
+    assert groups[0][0] == "Leases" and len(groups[0][1]) == 6 and groups[1][0] == "Leases (cont.)"
+    for ext in (".pptx", ".docx", ".pdf"):
+        out = exporters.export(S(), tmp_path / f"x{ext}", notes, False)
+        assert out.stat().st_size > 1000
+
+
+def test_youtube_link_check():
+    import pytest
+    from lt import youtube
+    assert youtube.check_url("youtu.be/abc123").startswith("https://youtu.be/")
+    assert youtube.check_url(" https://www.youtube.com/watch?v=x ")
+    for bad in ("", "https://evil.example/watch?v=x", "file:///etc/passwd", "http://127.0.0.1:8000/"):
+        with pytest.raises(ValueError):
+            youtube.check_url(bad)

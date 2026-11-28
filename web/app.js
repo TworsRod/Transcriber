@@ -219,6 +219,8 @@ function homeView() {
     <p class="hint" style="margin-top:14px">Only record where it's allowed, and tell people on calls. The red dot and the window title show whenever it's listening.</p>
     <p class="add-file">Already have a recording? <label class="btn-text" style="cursor:pointer">Add a recording<input type="file" id="f-audio" hidden accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov,.mkv,.webm"></label>
       or <label class="btn-text" style="cursor:pointer">add a transcript<input type="file" id="f-text" hidden accept=".txt,.md,.docx,.pdf"></label></p>
+    <form class="yt-form" id="yt-form"><label for="yt-url">Or paste a YouTube lecture link</label><div class="yt-row"><input id="yt-url" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><button class="btn" id="yt-go" type="submit">Get transcript</button></div>
+      <span class="hint">Only the audio is downloaded, from YouTube. It's transcribed on this computer.</span></form>
   </section></div>`;
   if (rec) return;
   const mic = $("#use-mic"), comp = $("#use-comp"), mod = $("#module");
@@ -241,6 +243,14 @@ function homeView() {
     } catch (e) { fail(e); b.disabled = false; $("#go-label").textContent = "Start recording"; }
   };
   if (!s.onboarded) onboarding();
+  $("#yt-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const url = $("#yt-url").value.trim();
+    if (!url) { toast("Paste a YouTube link first."); return; }
+    $("#yt-go").disabled = true;
+    try { const r = await api("/api/import-url", { body: { url } }); location.hash = "#/n/" + encodeURIComponent(r.id); }
+    catch (err) { fail(err); $("#yt-go").disabled = false; }
+  };
   $("#f-audio").onchange = (e) => addFile(e.target.files[0], "audio");
   $("#f-text").onchange = (e) => addFile(e.target.files[0], "text");
 }
@@ -276,7 +286,7 @@ async function openNote(id, force, jump) {
   view.innerHTML = `<div class="page" id="note-page">
     <div id="livebar"></div>
     <header class="note-head">
-      <label class="sr" for="title">Title</label>
+      <h1 class="sr">Note</h1><label class="sr" for="title">Title</label>
       <input class="title-input" id="title" type="text" placeholder="${esc(noteTitle(t))}" value="${esc(t.title || "")}" autocomplete="off">
       <div class="note-meta"><span>${esc(when(t.created, true))}</span><span id="dur"></span>
         <label class="sr" for="mod">Module</label><input id="mod" type="text" list="mods2" placeholder="Add a module" value="${esc(t.module || "")}" autocomplete="off"><datalist id="mods2">${(S.state.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist></div>
@@ -354,7 +364,7 @@ function menuHtml() {
   const N = S.N, d = N.data; if (!N.menu) return "";
   const id = encodeURIComponent(N.id);
   if (N.menu === "share") return `<div class="menu" role="menu" id="menu">
-    <a role="menuitem" data-ex="docx" href="#">Word document</a><a role="menuitem" data-ex="pdf" href="#">PDF</a><a role="menuitem" data-ex="md" href="#">Markdown (for Notion)</a>
+    <a role="menuitem" data-ex="docx" href="#">Word document</a><a role="menuitem" data-ex="pdf" href="#">PDF</a><a role="menuitem" data-ex="pptx" href="#">Slides (PowerPoint)</a><a role="menuitem" data-ex="md" href="#">Markdown (for Notion)</a>
     <button role="menuitem" id="ics" type="button">Deadlines to calendar (.ics)</button>
     <hr><button role="menuitem" id="copy" type="button">Copy notes</button>
     <hr><label class="check" style="padding:6px 10px"><input type="checkbox" id="inc" ${N.noTranscript ? "" : "checked"}><span>Include the transcript</span></label></div>`;

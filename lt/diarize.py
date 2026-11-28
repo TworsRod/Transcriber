@@ -43,7 +43,7 @@ def ensure_models(progress=lambda m: None, model_dir=None):
         arc = d / "segmentation.tar.bz2"
         _download(SEG_URL, arc, progress)
         with tarfile.open(arc, "r:bz2") as t:
-            t.extractall(d)
+            t.extractall(d, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(d)
         arc.unlink(missing_ok=True)
     if not emb.exists():
         _download(EMB_URL, emb, progress)

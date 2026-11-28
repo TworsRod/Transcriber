@@ -57,3 +57,23 @@ def test_api_flow(tmp_path):
         _call(port, f"/api/session/{sid}/delete", {})
     finally:
         httpd.shutdown()
+
+
+def test_blocks_other_websites_and_sends_security_headers(tmp_path):
+    fakes.install(tmp_path, pace=0.002)
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    try:
+        url = f"http://127.0.0.1:{port}/api/sessions"
+        evil = urllib.request.Request(url, headers={"Cookie": "lt=tok", "Origin": "https://evil.example"})
+        try:
+            urllib.request.urlopen(evil)
+            assert False
+        except urllib.error.HTTPError as e:
+            assert e.code == 403
+        ok = urllib.request.urlopen(urllib.request.Request(url, headers={"Cookie": "lt=tok", "Origin": f"http://127.0.0.1:{port}"}))
+        assert "default-src 'self'" in ok.headers["Content-Security-Policy"] and ok.headers["X-Frame-Options"] == "DENY"
+    finally:
+        httpd.shutdown()

@@ -103,7 +103,7 @@ class AppState:
         if self.rec is not None and self.rec.folder.name == sid:
             return self.rec  # the live one, so edits and text stay in step
         if not re.fullmatch(r"[\w.\-]+", sid or ""):
-            raise ApiError("Not found", 404)
+            raise ApiError("Couldn't find that.", 404)
         folder = config.DATA_DIR / sid
         if not (folder / "meta.json").exists():
             raise ApiError("That note no longer exists.", 404)
@@ -412,6 +412,10 @@ def meta_card(m):
                                   "words", "timeless", "source")}
 
 
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "LiveTranscriber"
     protocol_version = "HTTP/1.1"
@@ -424,6 +428,10 @@ class Handler(BaseHTTPRequestHandler):
     def _host_ok(self):
         host = (self.headers.get("Host") or "").split(":")[0]
         return host in ("127.0.0.1", "localhost")  # blocks DNS-rebinding tricks from other websites
+
+    def _origin_ok(self):
+        o = self.headers.get("Origin")  # a page on another website can't make this app act for you
+        return not o or (urlparse(o).hostname or "") in ("127.0.0.1", "localhost")
 
     def _cookie_ok(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -438,6 +446,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", CSP)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -447,20 +458,26 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, status=200):
         self._send(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
+    def _clen(self):
+        try:
+            return max(0, int(self.headers.get("Content-Length") or 0))
+        except ValueError:
+            raise ApiError("That didn't go through. Try again.")
+
     def _body_json(self):
-        n = int(self.headers.get("Content-Length") or 0)
+        n = self._clen()
         if n > MAX_JSON:
-            raise ApiError("Too much data.", 413)
+            raise ApiError("That's too big to send. Try a smaller file.", 413)
         raw = self.rfile.read(n) if n else b"{}"
         self._read += n
         try:
             return json.loads(raw or b"{}")
         except ValueError:
-            raise ApiError("Bad request.")
+            raise ApiError("That didn't go through. Try again.")
 
     def _save_upload(self, name):
         """Stream an uploaded file to a temp file (big recordings never sit in memory)."""
-        n = int(self.headers.get("Content-Length") or 0)
+        n = self._clen()
         tmpdir = config.DATA_DIR / ".tmp"
         tmpdir.mkdir(parents=True, exist_ok=True)
         safe = re.sub(r"[^\w.\- ]+", "_", Path(name).name) or "upload"
@@ -490,7 +507,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _drain(self):
         """Read any request body the handler didn't use, so it can't spill into the next request."""
-        left = int(self.headers.get("Content-Length") or 0) - self._read
+        left = self._clen() - self._read
         while left > 0:
             chunk = self.rfile.read(min(1 << 20, left))
             if not chunk:
@@ -509,7 +526,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _dispatch_inner(self):
         try:
-            if not self._host_ok():
+            if not self._host_ok() or not self._origin_ok():
                 return self._send(403, b"Forbidden", "text/plain")
             url = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -529,10 +546,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": str(e)}, e.status)
         except (BrokenPipeError, ConnectionResetError):
             pass
-        except Exception as e:
+        except Exception:
             traceback.print_exc()
             try:
-                self._json({"error": f"Something went wrong: {e}"}, 500)
+                self._json({"error": "Something went wrong. Try again. If it keeps happening, close and reopen the app."}, 500)
             except OSError:
                 pass
 
@@ -599,6 +616,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if parts == ["import"] and m == "POST":
             return self._import(q)
+        if parts == ["import-url"] and m == "POST":
+            return self._import_url(self._body_json().get("url"))
         if parts == ["ask"] and m == "POST":
             b = self._body_json()
             question = (b.get("question") or "").strip()
@@ -689,7 +708,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._modules(parts[1:], m, q)
         if len(parts) >= 2 and parts[0] == "session":
             return self._session_api(parts[1], parts[2:], m, q)
-        raise ApiError("Not found", 404)
+        raise ApiError("Couldn't find that.", 404)
 
     def _state(self):
         a = self.app
@@ -774,7 +793,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if len(rest) == 2 and rest[0] == "translation" and m == "GET":
             if not re.fullmatch(r"[a-z0-9_]+", rest[1]):
-                raise ApiError("Not found", 404)
+                raise ApiError("Couldn't find that.", 404)
             return self._json({"text": s.read_text(f"translation_{rest[1]}.md")})
         if rest == ["segment"] and m == "POST":
             b = self._body_json()
@@ -791,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError("Stop recording first.")
             model = self._body_json().get("model") or "small"
             if model not in eng_models():
-                raise ApiError("Unknown model.")
+                raise ApiError("That model isn't available.")
             lang = s.meta.get("language")
             glossary = projects.glossary_for(s.meta.get("module", ""), a.settings.get("glossary", ""), accent=a.settings.get("accent", ""))
             proj = projects.Project(s.meta.get("module", ""))
@@ -856,8 +875,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._audio(s)
         if rest == ["export"] and m == "GET":
             fmt = q.get("fmt", "docx")
-            if fmt not in ("docx", "pdf", "md"):
-                raise ApiError("Unknown format.")
+            if fmt not in ("docx", "pdf", "md", "pptx"):
+                raise ApiError("That file type isn't supported.")
             tmp = config.DATA_DIR / ".tmp"
             tmp.mkdir(parents=True, exist_ok=True)
             name = exporters.default_filename(s, "." + fmt)
@@ -868,9 +887,9 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 out.unlink(missing_ok=True)
             ctype = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                     "pdf": "application/pdf", "md": "text/markdown; charset=utf-8"}[fmt]
+                     "pdf": "application/pdf", "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "md": "text/markdown; charset=utf-8"}[fmt]
             return self._send(200, data, ctype, {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
-        raise ApiError("Not found", 404)
+        raise ApiError("Couldn't find that.", 404)
 
     def _audio(self, s):
         """Serve the saved recording with Range support, so the player can jump to any line."""
@@ -955,6 +974,40 @@ class Handler(BaseHTTPRequestHandler):
         a.hub.publish("sessions")
         return self._json({"id": sess.folder.name, "job": job["id"]})
 
+    def _import_url(self, url):
+        from . import engine as eng, youtube
+        from .importer import import_file
+        a = self.app
+        try:
+            url = youtube.check_url(url)
+        except ValueError as e:
+            raise ApiError(str(e))
+        s = a.settings
+        module = (s.get("module") or "").strip()
+        lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
+        translate = bool(s.get("translate_to_en"))
+        sess = store.Session.create(module=module, title="YouTube lecture", source="import", language=lang)
+        model = a.resolve_model(translate)
+        glossary = projects.glossary_for(module, s.get("glossary", ""), accent=s.get("accent", ""))
+
+        def fn(progress):
+            tmp = config.DATA_DIR / ".tmp" / secrets.token_hex(3)
+            try:
+                src, title = youtube.download_audio(url, tmp, progress)
+                sess.meta["title"] = title
+                sess.meta["imported_from"] = "YouTube"
+                n = import_file(src, sess, model, lang, translate, glossary, progress)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+            sess.meta["imported_from"] = "YouTube"
+            sess.save()
+            if n and s.get("auto_notes", True):
+                a.make_notes(sess.folder.name, quiet=True)
+            return n
+        job = a.start_job("import", sess.folder.name, fn)
+        a.hub.publish("sessions")
+        return self._json({"id": sess.folder.name, "job": job["id"]})
+
     # ---- modules (course materials)
     def _modules(self, rest, m, q):
         a = self.app
@@ -1006,7 +1059,7 @@ class Handler(BaseHTTPRequestHandler):
                 p.set_terms(p.terms + [t for t in new if t.lower() not in have])
                 return len(new)
             return self._json(a.start_job("terms", "", fn))
-        raise ApiError("Not found", 404)
+        raise ApiError("Couldn't find that.", 404)
 
 
 # --------------------------------------------------------------------------- start
