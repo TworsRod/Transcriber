@@ -86,6 +86,15 @@ The speech model is picked automatically for your computer. If text lags, Settin
 
 **Updating:** Settings > Check for updates > Update now, then quit and reopen. Your notes are never touched. (Needs the GitHub project to be public. If it's private, download the ZIP again, extract it over the old folder and run `install_windows.bat` / `install_mac.command`.)
 
+## What the app connects to
+Nothing is paid, and there are no accounts, ads or trackers. The window uses only fonts already on your computer and no outside styles, scripts or icons. The only outside connections are:
+- **Your own computer:** the app window talks to the app (127.0.0.1) and the app talks to Ollama (127.0.0.1). This never leaves the machine.
+- **GitHub:** the version check when the app opens (can be switched off in Settings) and Update now. Also the one-off 35 MB speaker-label models.
+- **Hugging Face:** the speech model, downloaded once. After that it loads from disk with no internet.
+- **Ollama's library:** only when you download an AI model.
+- **PyPI:** only while running the installer.
+If you ever see a page like userstyles.org or Stylish, it comes from a browser extension in your own browser, not from this app.
+
 ## Where is my data?
 Settings > Your data shows this and opens the folder. Everything stays on your computer:
 

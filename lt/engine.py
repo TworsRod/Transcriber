@@ -47,10 +47,14 @@ def load_model(name, progress=lambda m: None):
         if _model_cache["name"] == name and _model_cache["model"] is not None:
             return _model_cache["model"]
         progress(f"Getting the speech model ready ({name})... the first time it downloads.")
+        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
         from faster_whisper import WhisperModel
         _model_cache["model"] = None  # free the old one before loading the new one
-        _model_cache["model"] = WhisperModel(name, device="cpu", compute_type="int8",
-                                             cpu_threads=min(8, os.cpu_count() or 4))
+        opts = dict(device="cpu", compute_type="int8", cpu_threads=min(8, os.cpu_count() or 4))
+        try:  # already downloaded: load it without touching the internet at all
+            _model_cache["model"] = WhisperModel(name, local_files_only=True, **opts)
+        except Exception:
+            _model_cache["model"] = WhisperModel(name, **opts)  # first time only: download once
         _model_cache["name"] = name
         return _model_cache["model"]
 
