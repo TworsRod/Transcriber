@@ -357,6 +357,25 @@ async function addFile(file, kind) {
   } catch (e) { fail(e); }
 }
 
+/* ---------- drop a file anywhere in the window */
+const isFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+window.addEventListener("dragover", (e) => { if (isFiles(e)) { e.preventDefault(); document.body.classList.add("dragging"); } });
+window.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+window.addEventListener("drop", async (e) => {
+  document.body.classList.remove("dragging");
+  if (!isFiles(e) || e.target.closest(".drop")) return;  // the Modules page has its own drop areas
+  e.preventDefault();
+  for (const f of e.dataTransfer.files) {
+    if (/\.(mp3|m4a|wav|mp4|mov|mkv|webm|aac|flac|ogg)$/i.test(f.name)) await addFile(f, "audio");
+    else if (/\.(txt|md|docx)$/i.test(f.name)) await addFile(f, "text");
+    else if (/\.(pptx|pdf)$/i.test(f.name)) {
+      const mod = (S.state.settings.module || "").trim();
+      if (!mod) { toast("To add slides, pick a module on Home first, then drop the file again.", "error", 8000); continue; }
+      try { const r = await api(`/api/modules/${encodeURIComponent(mod)}/files?name=${encodeURIComponent(f.name)}`, { raw: true, method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f }); toast(`Added ${f.name} to ${mod}. Found ${r.new_terms.length} new terms.`, "info", 6000); } catch (err) { fail(err); }
+    } else toast(`${f.name} isn't a file type I can use. Try audio, video, PDF, PowerPoint, Word or text.`, "error", 7000);
+  }
+});
+
 /* ---------- a note */
 async function openNote(id, force, jump) {
   if (S.N && S.N.id === id && !force) { paintRail(); paintPill(); if (jump != null) doJump(jump); return; }
@@ -385,7 +404,7 @@ async function openNote(id, force, jump) {
 }
 function doJump(t) {  // from a search result: show that line and cue the audio there
   const N = S.N; if (!N) return;
-  N.tab = "transcript"; paintTabs(); paintActions(); paintBody();
+  N.tab = "transcript"; paintTabs(); paintActions(); paintBody(); finishLines();
   const segs = N.data.segments; let idx = 0;
   for (let i = 0; i < segs.length; i++) { if (segs[i].t0 <= t + 0.2) idx = i; else break; }
   const l = $("#ln" + idx); if (l) { l.scrollIntoView({ block: "center" }); l.classList.add("playing"); }
@@ -625,13 +644,15 @@ function paintTranscript() {
   let h = "";
   if (d.speakers.length) h += `<div class="speaker-edit">${d.speakers.map((s) => `<span><label class="sr" for="sp-${esc(s)}">Rename ${esc(s)}</label><input id="sp-${esc(s)}" list="people" data-old="${esc(s)}" value="${esc(s)}"></span>`).join("")}<datalist id="people">${(d.people || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist><span class="hint">Rename a speaker, then press Enter. Names are remembered for this module.</span></div>`;
   if (!d.live && d.segments.length && !d.meta.timeless) h += `<p class="hint">Misheard a word? Double-click the line to fix it. The app remembers the fix for this module.</p>`;
-  h += `<div class="transcript ${d.has_audio ? "has-audio" : ""}" id="tr">${d.segments.map((g, i) => lineHtml(g, i, d)).join("")}`;
+  const first = !d.live && d.segments.length > 300 ? 300 : d.segments.length;  // a very long lecture opens at once; the rest follows
+  h += `<div class="transcript ${d.has_audio ? "has-audio" : ""}" id="tr">${d.segments.slice(0, first).map((g, i) => lineHtml(g, i, d)).join("")}`;
   if (d.live) h += `<div id="interim"></div>`;
   h += `</div>`;
   if (!d.segments.length) h = d.live ? `<p class="live-hint" id="hint">Waiting for speech... words will appear here as they're spoken. Want to jot your own points? Use the Notes tab.</p><div id="interim"></div>` : `<div class="empty"><h3>No transcript.</h3></div>`;
   el.innerHTML = h;
   document.querySelectorAll(".speaker-edit input").forEach((i) => i.onchange = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/rename-speaker`, { body: { old: i.dataset.old, new: i.value } }); await reloadNote(); paintTranscript(); } catch (e) { fail(e); } });
   const tr = $("#tr");
+  if (tr && first < d.segments.length) fillLines(tr, d, first);
   if (tr) {  // one set of listeners for the whole transcript, however long it is
     tr.onclick = (e) => { const b = e.target.closest(".time"); if (b) playFrom(d.segments[+b.dataset.i].t0); };
     if (!d.live) {
@@ -642,6 +663,19 @@ function paintTranscript() {
   paintInterim();
   if (d.live && near) view.parentElement.scrollTo({ top: view.parentElement.scrollHeight });
 }
+let fillJob = null;
+function fillLines(tr, d, from) {
+  const step = () => {
+    if (!fillJob || fillJob.tr !== tr || !tr.isConnected) return;
+    const to = Math.min(from + 400, d.segments.length);
+    tr.insertAdjacentHTML("beforeend", d.segments.slice(from, to).map((g, k) => lineHtml(g, from + k, d)).join(""));
+    from = to;
+    if (from < d.segments.length) fillJob.timer = setTimeout(step, 0); else fillJob = null;
+  };
+  fillJob = { tr, step: () => { while (fillJob && fillJob.tr === tr && from < d.segments.length) { clearTimeout(fillJob.timer); step(); } } };
+  fillJob.timer = setTimeout(step, 0);
+}
+const finishLines = () => { if (fillJob) fillJob.step(); };  // before anything looks for a line by number
 function editLine(box) {
   const N = S.N, d = N.data, i = +box.parentElement.id.slice(2), g = d.segments[i];
   box.innerHTML = `<label class="sr" for="fx">Fix this line</label><input class="input" id="fx" value="${esc(g.text)}">`;
@@ -704,6 +738,7 @@ function highlight(t) {
   const segs = S.N && S.N.data.segments; if (!segs) return;
   let idx = -1; for (let i = 0; i < segs.length; i++) { if (segs[i].t0 <= t + 0.2) idx = i; else break; }
   document.querySelectorAll(".line.playing").forEach((l) => l.classList.remove("playing"));
+  if (idx >= 300) finishLines();
   const l = $("#ln" + idx); if (l) l.classList.add("playing");
 }
 

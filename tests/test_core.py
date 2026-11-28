@@ -504,8 +504,29 @@ def test_delete_hold_undo_and_flush(tmp_path, monkeypatch):
 
 def test_whats_new_only_for_updaters():
     from lt import state
-    assert state.whats_new({"onboarded": False}, "2.16.0") == []  # brand new: nothing to show
-    assert state.whats_new({"onboarded": True, "seen_version": "2.16.0"}, "2.16.0") == []
-    got = state.whats_new({"onboarded": True, "seen_version": "2.13.0"}, "2.16.0")
-    assert [r["v"] for r in got] == ["2.16.0", "2.15.0", "2.14.0"]
-    assert state.whats_new({"onboarded": True}, "2.16.0")  # updating from before this feature existed
+    rows = json.loads((config.APP_DIR / "whatsnew.json").read_text(encoding="utf-8"))
+    top, older = rows[0]["v"], rows[1]["v"]
+    assert state.whats_new({"onboarded": False}, top) == []  # brand new: nothing to show
+    assert state.whats_new({"onboarded": True, "seen_version": top}, top) == []
+    assert [r["v"] for r in state.whats_new({"onboarded": True, "seen_version": older}, top)] == [top]
+    assert state.whats_new({"onboarded": True}, top)  # updating from before this feature existed
+
+
+
+def test_selfcheck_fixes_once_a_day(tmp_path, monkeypatch):
+    import time, fakes
+    from lt import repair, selfcheck, web
+    fakes.install(tmp_path)
+    st = web.AppState()
+    calls = []
+    monkeypatch.setattr(repair, "broken", lambda: ["numpy"])
+    monkeypatch.setattr(repair, "run", lambda progress=None: calls.append(1) or "ok")
+    assert selfcheck.run(st, now=1_000_000) == ["numpy"]
+    for _ in range(100):
+        if calls:
+            break
+        time.sleep(0.05)
+    assert calls == [1]
+    assert selfcheck.run(st, now=1_000_100) == []  # already checked today
+    monkeypatch.setattr(repair, "broken", lambda: [])
+    assert selfcheck.run(st, now=1_000_000 + 2 * 86400) == []

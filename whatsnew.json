@@ -1,5 +1,13 @@
 [
   {
+    "v": "2.17.0",
+    "items": [
+      "Drop audio, video, PDF, PowerPoint, Word or text files anywhere in the window to add them.",
+      "Very long lectures open about five times faster.",
+      "The app quietly fixes broken parts of itself once a day, if it can."
+    ]
+  },
+  {
     "v": "2.16.0",
     "items": [
       "Deleting a note now shows an Undo button instead of asking first. It still goes to the Recycle Bin or Trash.",
