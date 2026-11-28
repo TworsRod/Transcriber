@@ -95,6 +95,7 @@ Nothing is paid, and there are no accounts, ads or trackers. The window uses onl
 - **Your own computer:** the app window talks to the app (127.0.0.1) and the app talks to Ollama (127.0.0.1). This never leaves the machine.
 - **GitHub:** the version check when the app opens (can be switched off in Settings) and Update now. Also the one-off 35 MB speaker-label models.
 - **Hugging Face:** the speech model, downloaded once. After that it loads from disk with no internet.
+- **Your Wi-Fi, only if you use your phone as a microphone:** the app opens a private page on your own network for a few minutes. It needs a one-time link, accepts one phone, and refuses anything that isn't on your local network. Sharing stops when you press Stop sharing or after 45 idle minutes. Nothing goes through the internet.
 - **YouTube:** only when you paste a lecture link. The audio is downloaded from YouTube, then transcribed on this computer.
 - **Ollama's library:** only when you download an AI model.
 - **PyPI:** only while running the installer.

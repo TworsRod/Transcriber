@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Phone mic</title>
+<style>
+:root { --paper:#f6f4ee; --card:#fff; --ink:#1c2420; --muted:#5b6862; --line:#d9ddd6; --accent:#1d6b55; --rec:#c8382d; --rec-ink:#fff; }
+@media (prefers-color-scheme: dark) { :root { --paper:#111815; --card:#18211d; --ink:#e8eee9; --muted:#98a59f; --line:#2a3530; --accent:#5dbf9d; --rec:#f0645a; --rec-ink:#1a0a08; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)); min-height:100vh; display:flex; flex-direction:column; align-items:center; }
+main { width:100%; max-width:30rem; }
+h1 { font-size:1.35rem; margin:8px 0 4px; }
+p { margin:6px 0; color:var(--muted); }
+.big { display:flex; align-items:center; justify-content:center; gap:12px; width:100%; min-height:72px; margin:20px 0 12px; border:0; border-radius:36px; background:var(--rec); color:var(--rec-ink); font:700 1.2rem system-ui; cursor:pointer; }
+.big.stop { background:var(--accent); color:var(--paper); }
+.big:focus-visible { outline:3px solid var(--ink); outline-offset:3px; }
+.big[disabled] { opacity:.6; }
+.disc { width:18px; height:18px; border-radius:50%; background:currentColor; }
+.stop .disc { border-radius:3px; }
+.meter { height:10px; background:var(--line); border-radius:5px; overflow:hidden; margin:6px 0 4px; }
+.meter i { display:block; height:100%; width:0; background:var(--accent); transition:width .12s; }
+.status { min-height:1.6em; color:var(--muted); font-size:.95rem; }
+.live { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin-top:14px; min-height:6rem; }
+.live p { color:var(--ink); margin:6px 0; }
+.live .part { color:var(--muted); }
+.err { color:var(--rec); font-weight:600; }
+@media (prefers-color-scheme: dark) { .err { color:#ff8a80; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phone mic</h1>
+  <p>Your phone sends its microphone to the computer over Wi-Fi. Nothing goes through the internet.</p>
+  <button class="big" id="go" type="button"><span class="disc"></span><span id="go-label">Start recording</span></button>
+  <div class="meter" aria-hidden="true"><i id="level"></i></div>
+  <p class="status" id="status" aria-live="polite">Ready.</p>
+  <p id="err" class="err" role="alert"></p>
+  <section class="live" aria-label="Live transcript"><div id="lines"><p class="part">The words will show up here.</p></div></section>
+  <p>Keep this screen on and this page open while recording. Put the phone close to whoever is speaking.</p>
+</main>
+<script src="phone.js"></script>
+</body>
+</html>

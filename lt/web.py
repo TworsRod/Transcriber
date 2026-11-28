@@ -80,6 +80,8 @@ class AppState:
         self.rec = None            # the Session being recorded
         self.rec_started = 0.0
         self.starting = False
+        self.phone = None          # phone-as-microphone sharing (see lt/phone.py)
+        self.last_partial, self.last_status = "", ""
         self.jobs = {}             # id -> dict
         self.job_lock = threading.Lock()
         self.live_busy = False
@@ -182,12 +184,12 @@ class AppState:
             name = "small"
         return name
 
-    def start_recording(self, use_computer, use_mic, module, template=None):
+    def start_recording(self, use_computer, use_mic, module, template=None, only=None):
         from . import engine as eng
         if self.recording or self.starting:
             raise ApiError("Already recording.")
-        computer, mics = self.devices()
-        sources = {}
+        computer, mics = ({}, {}) if only else self.devices()
+        sources = dict(only or {})
         if use_computer and computer:
             label = next(iter(computer))
             sources[label] = computer[label]
@@ -199,8 +201,9 @@ class AppState:
                 raise ApiError("No computer audio found. On a Mac, install BlackHole first (see Settings > Help).")
             raise ApiError("No microphone found. Check that one is plugged in and allowed.")
         s = self.settings
-        s["use_computer"], s["use_mic"], s["module"] = bool(use_computer), bool(use_mic), module
-        self.save_settings()
+        if not only:
+            s["use_computer"], s["use_mic"], s["module"] = bool(use_computer), bool(use_mic), module
+            self.save_settings()
         lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
         translate = bool(s.get("translate_to_en"))
         if template in llm.TEMPLATES:
@@ -259,13 +262,41 @@ class AppState:
                                  text=f"This computer is a bit slow for the '{name}' speech model, so next recording uses '{pick}'.")
         threading.Thread(target=run, daemon=True).start()
 
+    # ---- phone as a microphone
+    def phone_hub(self):
+        from . import phone
+        if self.phone is None:
+            self.phone = phone.PhoneHub(self)
+        return self.phone
+
+    def phone_start(self, source):
+        if self.recording or self.starting:
+            raise ApiError("The computer is already recording. Stop that first.")
+        sess = self.start_recording(False, False, (self.settings.get("module") or "").strip(), only={"Phone": source})
+        sess.meta["source"] = "phone"
+        sess.save()
+        return sess
+
+    def phone_stop(self):
+        if self.rec is not None:
+            self.stop_recording()
+
+    def phone_view(self):
+        sess = self.rec
+        lines = [g["text"] for g in list(sess.segments)[-6:]] if sess else []
+        return {"recording": bool(sess) and not self.starting, "starting": self.starting, "lines": lines,
+                "partial": self.last_partial if sess else "", "status": self.last_status if sess else "",
+                "ended": sess is None}
+
     def _on_status(self, msg):
+        self.last_status = msg
         self.hub.publish("status", text=msg)
 
     def _on_level(self, label, level):
         self.hub.publish("level", level=round(level, 2))
 
     def _on_partial(self, label, text):
+        self.last_partial = text
         self.hub.publish("partial", source=label, text=text)
 
     def _on_segment(self, idx, seg):
@@ -585,6 +616,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- the API
     def _api(self, path, q):
+        from . import diag
         a, m = self.app, self.command
         parts = [unquote(p) for p in path[5:].split("/") if p]
 
@@ -683,7 +715,6 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["benchmark"] and m == "POST":
             if a.recording:
                 raise ApiError("Stop recording first.")
-            from . import diag
             return self._json(a.start_job("benchmark", "", lambda progress: diag.format_benchmark(
                 diag.run_benchmark(a.resolve_model(False), progress))))
         if parts == ["errorlog"] and m == "GET":
@@ -696,6 +727,27 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["gpu"] and m == "GET":
             from . import gpu
             return self._json({"summary": gpu.status().get("summary", "")})
+        if parts == ["phone"] and m == "GET":
+            return self._json(a.phone_hub().status())
+        if parts == ["phone", "start"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first.")
+            try:
+                url = a.phone_hub().start()
+            except RuntimeError as e:
+                raise ApiError(str(e))
+            except ImportError:
+                raise ApiError("Phone sharing needs two small parts that aren't installed yet. Open Settings > Speed and fixes > Repair the app.")
+            try:
+                import segno
+                qr = segno.make(url, error="m").svg_inline(scale=5, border=2, dark="#111", light="#fff")
+            except Exception:
+                qr = ""
+            return self._json({"url": url, "qr": qr})
+        if parts == ["phone", "stop"] and m == "POST":
+            a.phone_hub().stop()
+            a.phone_stop()
+            return self._json({"ok": True})
         if parts == ["warmup"] and m == "POST":
             return self._json({"started": a.warm_up()})
         if parts == ["backup"] and m == "POST":

@@ -269,3 +269,10 @@ html[data-contrast="high"] .btn, html[data-contrast="high"] .search, html[data-c
 .yt-form label { display: block; margin-bottom: 6px; }
 .yt-row { display: flex; gap: 8px; max-width: 34rem; margin: 0 auto 6px; }
 .yt-row input { flex: 1; min-width: 0; }
+
+.phone-box { text-align: left; max-width: 34rem; margin: 18px auto 0; }
+.phone-box .qr { width: 12rem; margin: 8px auto; background: #fff; padding: 6px; border-radius: 8px; }
+.phone-box .qr svg { width: 100%; height: auto; display: block; }
+.phone-box .steps { padding-left: 1.2rem; }
+.phone-box .steps li { margin: 6px 0; }
+.link-text { word-break: break-all; font-family: var(--mono, ui-monospace, monospace); font-size: .85rem; }
