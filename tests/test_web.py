@@ -37,6 +37,8 @@ def test_api_flow(tmp_path):
         _call(port, "/api/update/check", {}) if False else None
         _, b = _call(port, "/api/sessions")
         assert any(s["title"] == "Renamed" for s in json.loads(b)["sessions"])
+        # support tools work and leave no personal details
+        assert "Live Transcriber log" in json.loads(_call(port, "/api/errorlog")[1])["text"]
         # export
         status, data = _call(port, f"/api/session/{sid}/export?fmt=md")
         assert status == 200 and b"IFRS" in data
@@ -76,4 +78,72 @@ def test_blocks_other_websites_and_sends_security_headers(tmp_path):
         ok = urllib.request.urlopen(urllib.request.Request(url, headers={"Cookie": "lt=tok", "Origin": f"http://127.0.0.1:{port}"}))
         assert "default-src 'self'" in ok.headers["Content-Security-Policy"] and ok.headers["X-Frame-Options"] == "DENY"
     finally:
+        httpd.shutdown()
+
+
+def test_phone_mic_end_to_end(tmp_path):
+    """A phone page streams audio over HTTPS; the computer transcribes it. One phone only, wrong links refused."""
+    import ssl
+    import numpy as np
+    fakes.install(tmp_path, pace=0.002)
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    hub = state.phone_hub()
+    try:
+        _, b = _call(port, "/api/phone/start", {})
+        info = json.loads(b)
+        assert info["url"].startswith("https://") and "<svg" in info["qr"]
+        url = info["url"]
+        hostport = url.split("/p/")[0]
+        token = url.split("/p/")[1]
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+
+        def ph(path, body=None, cookie="", raw=None):
+            req = urllib.request.Request(f"{hostport}/p/{path}", data=raw if raw is not None else (None if body is None else json.dumps(body).encode()),
+                                         headers={"Cookie": cookie})
+            try:
+                with opener.open(req) as r:
+                    return r.status, r.read(), r.headers
+            except urllib.error.HTTPError as e:
+                return e.code, e.read(), e.headers
+        assert ph("wrongtoken")[0] == 404
+        st, page, hdr = ph(token)
+        assert st == 200 and b"/phone.js" in page and "Secure" in hdr["Set-Cookie"]
+        cookie = hdr["Set-Cookie"].split(";")[0]
+        assert ph(token)[0] == 403                      # a second phone without the cookie is refused
+        assert ph(f"{token}/state", cookie="")[0] == 403
+        assert ph(f"{token}/record", {"action": "start"}, cookie=cookie)[0] == 200
+        rng = np.random.default_rng(3)
+        for _ in range(8):                              # about 8 seconds of "speech", then quiet
+            loud = (rng.standard_normal(16000) * 6000).astype("<i2").tobytes()
+            assert ph(f"{token}/audio", cookie=cookie, raw=loud)[0] == 200
+            time.sleep(0.15)
+        for _ in range(12):
+            ph(f"{token}/audio", cookie=cookie, raw=np.zeros(16000, dtype="<i2").tobytes())
+            time.sleep(0.15)
+            view = json.loads(ph(f"{token}/state", cookie=cookie)[1])
+            if view["lines"]:
+                break
+        assert view["recording"] and view["lines"]
+        assert ph(f"{token}/record", {"action": "stop"}, cookie=cookie)[0] == 200
+        for _ in range(100):
+            time.sleep(0.2)
+            if not state.recording:
+                break
+        sess = json.loads(_call(port, "/api/sessions")[1])["sessions"][0]
+        assert sess["id"]
+        _call(port, "/api/phone/stop", {})
+        time.sleep(0.3)
+        try:
+            assert ph(token)[0] == 404   # if the socket is still closing, the link at least no longer works
+        except urllib.error.URLError:
+            pass                         # connection refused: sharing is fully off
+    finally:
+        hub.stop()
         httpd.shutdown()

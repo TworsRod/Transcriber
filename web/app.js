@@ -105,6 +105,7 @@ function on(m) {
     case "notes_delta": if (N && N.id === m.id) { N.data.notes += m.text; N.streaming = true; schedulePaintNotes(); } break;
     case "job": onJob(m); break;
     case "sessions": loadSessions(); break;
+    case "phone": { const el = $("#phone-state"); if (el) el.textContent = "Phone connected. Tap Start recording on the phone."; break; }
     case "toast": toast(m.text, m.level === "error" ? "error" : "info"); break;
   }
 }
@@ -223,6 +224,8 @@ function homeView() {
     <p class="hint" style="margin-top:14px">Only record where it's allowed, and tell people on calls. The red dot and the window title show whenever it's listening.</p>
     <p class="add-file">Already have a recording? <label class="btn-text" style="cursor:pointer">Add a recording<input type="file" id="f-audio" hidden accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov,.mkv,.webm"></label>
       or <label class="btn-text" style="cursor:pointer">add a transcript<input type="file" id="f-text" hidden accept=".txt,.md,.docx,.pdf"></label></p>
+    <p class="add-file">Want to use your phone as the microphone? <button class="btn-text" id="phone-open" type="button">Use my phone as a mic</button></p>
+    <div id="phone-panel" aria-live="polite"></div>
     <form class="yt-form" id="yt-form"><label for="yt-url">Or paste a YouTube lecture link</label><div class="yt-row"><input id="yt-url" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><button class="btn" id="yt-go" type="submit">Get transcript</button></div>
       <span class="hint">Only the audio is downloaded, from YouTube. It's transcribed on this computer.</span></form>
   </section></div>`;
@@ -247,6 +250,23 @@ function homeView() {
     } catch (e) { fail(e); b.disabled = false; $("#go-label").textContent = "Start recording"; }
   };
   if (!s.onboarded) onboarding();
+  $("#phone-open").onclick = async () => {
+    const box = $("#phone-panel"); box.innerHTML = `<p class="hint">Getting ready...</p>`;
+    try {
+      const r = await api("/api/phone/start", { body: {} });
+      box.innerHTML = `<section class="section phone-box"><h2>Use your phone as the microphone</h2>
+        <div class="qr" role="img" aria-label="QR code for the phone link">${r.qr || ""}</div>
+        <ol class="steps"><li>Connect your phone to the same Wi-Fi as this computer.</li>
+        <li>Open the phone's Camera, point it at the code and tap the link.</li>
+        <li>Your phone will say the connection isn't private. That's because this app made its own certificate, on this computer. In Safari tap <strong>Show Details</strong>, then <strong>visit this website</strong>, then <strong>Visit Website</strong>.</li>
+        <li>Allow the microphone and tap <strong>Start recording</strong>. The words show up here and on the phone.</li></ol>
+        <p class="hint" id="phone-state">Waiting for your phone...</p>
+        <details><summary>No camera? Type the link instead</summary><p class="link-text">${esc(r.url)}</p></details>
+        <div class="row"><button class="btn" id="phone-stop" type="button">Stop sharing</button></div></section>`;
+      box.scrollIntoView({ block: "center" });
+      $("#phone-stop").onclick = () => api("/api/phone/stop", { body: {} }).then(() => { box.innerHTML = ""; toast("Phone sharing is off.", "info", 2500); }).catch(fail);
+    } catch (e) { box.innerHTML = ""; fail(e); }
+  };
   $("#yt-form").onsubmit = async (e) => {
     e.preventDefault();
     const url = $("#yt-url").value.trim();
