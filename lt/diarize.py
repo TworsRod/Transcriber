@@ -136,6 +136,36 @@ def assign_speakers(segments, turns, prefix="Speaker", by_source=False):
     return len(names)
 
 
+def carry_names(old, segments):
+    """After a fresh pass, give each new 'Speaker k' the name the student already chose for that person while recording.
+    old is [(t0, t1, name)] from before the pass. A name moves across when it covers at least 60% of that speaker's time; each name is used once."""
+    import re
+    generic = re.compile(r"Speaker \d+$")
+    time_by = {}  # new name -> {old name: seconds}
+    for seg in segments:
+        new = seg.get("speaker", "")
+        if not generic.match(new):
+            continue
+        for a, b, nm in old:
+            o = min(seg["t1"], b) - max(seg["t0"], a)
+            if o > 0 and nm and not generic.match(nm):
+                time_by.setdefault(new, {})
+                time_by[new][nm] = time_by[new].get(nm, 0.0) + o
+    total = {}
+    for seg in segments:
+        total[seg.get("speaker", "")] = total.get(seg.get("speaker", ""), 0.0) + seg["t1"] - seg["t0"]
+    pairs = sorted(((sec, new, nm) for new, d in time_by.items() for nm, sec in d.items()), reverse=True)
+    mapping, used = {}, set()
+    for sec, new, nm in pairs:
+        if new in mapping or nm in used or sec < 0.6 * (total.get(new) or 1e9):
+            continue
+        mapping[new] = nm
+        used.add(nm)
+    for seg in segments:
+        seg["speaker"] = mapping.get(seg.get("speaker", ""), seg.get("speaker", ""))
+    return mapping
+
+
 def label_session(session, num_speakers=None, progress=lambda m: None):
     if not session.has_audio:
         raise ValueError("This session has no saved audio, so speakers can't be worked out.")
@@ -144,7 +174,9 @@ def label_session(session, num_speakers=None, progress=lambda m: None):
     seg_model, emb_model = ensure_models(progress)
     samples = read_wav(session.audio_path)
     turns = run_diarization(samples, seg_model, emb_model, num_speakers, progress)
+    old = [(g["t0"], g["t1"], g.get("speaker", "")) for g in session.segments]
     n = assign_speakers(session.segments, turns, by_source=bool(session.meta.get("multi_source")))
+    carry_names(old, session.segments)  # keep names the student chose while recording
     session.meta["speakers_labelled"] = True
     session.save()
     return n
