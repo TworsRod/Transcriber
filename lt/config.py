@@ -40,6 +40,7 @@ DEFAULT_SETTINGS = {
     "ui_text": "normal",
     "ui_contrast": False,
     "ui_theme": "auto",
+    "check_updates": True,
 }
 
 

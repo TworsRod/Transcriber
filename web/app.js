@@ -614,8 +614,8 @@ function settingsView() {
     <div class="row"><button class="btn" id="del-old" type="button">Delete audio older than 30 days</button><span class="hint">Keeps transcripts and notes.</span></div>
     <div class="row"><label class="sr" for="wipe-word">Type DELETE to confirm</label><input class="input" id="wipe-word" style="max-width:12rem" placeholder="Type DELETE"><button class="btn btn-danger" id="wipe" type="button">Delete all notes and recordings</button></div>
     <span class="hint">This can't be undone. Settings and downloaded models stay.</span></section>
-  <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div></section>
-  <section class="section"><h2>Your data</h2><p>Everything stays on this computer. Nothing is sent anywhere.</p>
+  <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><label class="check"><input type="checkbox" id="check_updates" ${s.check_updates !== false ? "checked" : ""}><span>Look for updates when the app opens<small>This is the only time the app contacts the internet by itself. It asks GitHub for the version number and sends nothing about you.</small></span></label><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div></section>
+  <section class="section"><h2>Your data</h2><p>Everything stays on this computer. No accounts, no ads, no fees, no tracking.</p>
     <div class="kv">${st.where.map(([l, p]) => `<b>${esc(l)}</b><span>${esc(p)}</span>`).join("")}</div>
     <div class="row"><button class="btn" id="open-data" type="button">Open the notes folder</button></div></section>
   <section class="section"><h2>Help</h2>
@@ -627,7 +627,7 @@ function settingsView() {
   <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
   ["language", "notes_model", "whisper_model", "glossary", "template", "accent", "backup_dir", "ui_text", "ui_theme"].forEach((k) => save(k, (el) => el.value));
-  ["live_typing", "translate_to_en", "auto_notes", "battery_saver", "reduce_noise", "ui_contrast"].forEach((k) => save(k, (el) => el.checked));
+  ["live_typing", "translate_to_en", "auto_notes", "battery_saver", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
   const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});
@@ -672,4 +672,4 @@ $("#menu-btn").onclick = () => document.body.classList.add("nav-open");
 $("#rail-close").onclick = $("#scrim").onclick = () => document.body.classList.remove("nav-open");
 $("#rail-new").addEventListener("click", () => document.body.classList.remove("nav-open"));
 connect();
-api("/api/update/check", { body: {} }).then(async () => { await loadState(); }).catch(() => {});
+loadState().then(() => { if (S.state.settings.check_updates !== false) return api("/api/update/check", { body: {} }).then(loadState); }).catch(() => {});
