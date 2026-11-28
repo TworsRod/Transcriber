@@ -633,7 +633,7 @@ const isFlagged = (g, d) => (d.flags || []).some((t) => g.t1 >= t - 15 && g.t0 <
 function lineHtml(g, i, d) {
   const who = (d.meta.timeless ? "" : "") + (g.speaker || (multiSource(d) ? srcName(g.source) : ""));
   const time = d.meta.timeless ? "" : `<button class="time" type="button" data-i="${i}" ${d.has_audio ? `aria-label="Play from ${fmtTime(g.t0)}"` : "tabindex=\"-1\""}>${fmtTime(g.t0)}</button>`;
-  return `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div ${d.live || d.meta.timeless ? "" : 'class="ltext" tabindex="0" title="Double-click, or press Enter, to fix this line"'}>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<span class="who">${esc(who)}</span>` : ""}${esc(g.text)}</div></div>`;
+  return `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div ${d.live || d.meta.timeless ? "" : 'class="ltext" tabindex="0" title="Double-click, or press Enter, to fix this line"'}>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<button class="who" type="button" data-i="${i}" title="Click to rename ${esc(who)}">${esc(who)}</button>` : ""}${esc(g.text)}</div></div>`;
 }
 const srcName = (l) => /\(computer audio\)$/.test(l) ? "Computer audio" : "Microphone";
 const multiSource = (d) => new Set(d.segments.map((g) => g.source)).size > 1;
@@ -642,8 +642,9 @@ function paintTranscript() {
   const d = N.data;
   const near = view.parentElement.scrollHeight - view.parentElement.scrollTop - view.parentElement.clientHeight < 160;
   let h = "";
+  if (!d.speakers.length && !d.meta.timeless) h += `<datalist id="people">${(d.people || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
   if (d.speakers.length) h += `<div class="speaker-edit">${d.speakers.map((s) => `<span><label class="sr" for="sp-${esc(s)}">Rename ${esc(s)}</label><input id="sp-${esc(s)}" list="people" data-old="${esc(s)}" value="${esc(s)}"></span>`).join("")}<datalist id="people">${(d.people || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist><span class="hint">Rename a speaker, then press Enter. Type another speaker's name to merge the two. Names are remembered for this module.</span></div>`;
-  if (!d.live && d.segments.length && !d.meta.timeless) h += `<p class="hint">Misheard a word? Double-click the line to fix it. The app remembers the fix for this module.</p>`;
+  if (!d.live && d.segments.length && !d.meta.timeless) h += `<p class="hint">Misheard a word? Double-click the line to fix it. The app remembers the fix for this module. Click a speaker's name to rename them everywhere.</p>`;
   const first = !d.live && d.segments.length > 300 ? 300 : d.segments.length;  // a very long lecture opens at once; the rest follows
   h += `<div class="transcript ${d.has_audio ? "has-audio" : ""}" id="tr">${d.segments.slice(0, first).map((g, i) => lineHtml(g, i, d)).join("")}`;
   if (d.live) h += `<div id="interim"></div>`;
@@ -654,14 +655,36 @@ function paintTranscript() {
   const tr = $("#tr");
   if (tr && first < d.segments.length) fillLines(tr, d, first);
   if (tr) {  // one set of listeners for the whole transcript, however long it is
-    tr.onclick = (e) => { const b = e.target.closest(".time"); if (b) playFrom(d.segments[+b.dataset.i].t0); };
+    tr.onclick = (e) => { const w = e.target.closest(".who"); if (w) return renameWho(w); const b = e.target.closest(".time"); if (b) playFrom(d.segments[+b.dataset.i].t0); };
     if (!d.live) {
-      tr.ondblclick = (e) => { const box = e.target.closest(".ltext"); if (box) editLine(box); };
+      tr.ondblclick = (e) => { const box = e.target.closest(".ltext"); if (box && !e.target.closest(".who")) editLine(box); };
       tr.onkeydown = (e) => { if (e.key === "Enter" && e.target.classList && e.target.classList.contains("ltext")) editLine(e.target); };
     }
   }
   paintInterim();
   if (d.live && near) view.parentElement.scrollTo({ top: view.parentElement.scrollHeight });
+}
+// click a speaker's name in the transcript to rename them everywhere (type an existing name to merge two speakers)
+function renameWho(btn) {
+  const N = S.N, g = N.data.segments[+btn.dataset.i], old = btn.textContent;
+  const inp = document.createElement("input");
+  inp.className = "input who-edit"; inp.value = old; inp.setAttribute("list", "people"); inp.setAttribute("aria-label", `New name for ${old}`);
+  btn.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true;
+    const v = inp.value.trim();
+    if (save && v && v !== old) {
+      try {
+        const body = g.speaker ? { old: g.speaker, new: v } : { source: g.source, new: v };
+        await api(`/api/session/${encodeURIComponent(N.id)}/rename-speaker`, { body });
+        await reloadNote();
+      } catch (e) { fail(e); }
+    }
+    paintTranscript();
+  };
+  inp.onkeydown = (e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); e.stopPropagation(); };
+  inp.onblur = () => finish(true);
 }
 let fillJob = null;
 function fillLines(tr, d, from) {

@@ -162,6 +162,23 @@ def rename_speaker(session, old, new):
     return count
 
 
+def name_source(session, source, new):
+    """Give a name to everyone heard on one input (for instance 'Microphone' becomes 'Rod'), including lines still to come while recording."""
+    new = new.strip()
+    with session._lock:
+        names = dict(session.meta.get("source_names") or {})
+        before = names.get(source, "")
+        names[source] = new
+        session.meta["source_names"] = names
+        count = 0
+        for seg in session.segments:
+            if seg.get("source") == source and seg.get("speaker", "") in ("", before):  # not lines another speaker owns
+                seg["speaker"] = new
+                count += 1
+    session.save()
+    return count
+
+
 def speakers_in(session):
     seen = []
     for seg in session.segments:

@@ -598,7 +598,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(a.start_job("speakers", sid, lambda progress: diarize.label_session(s, n, progress)))
         if rest == ["rename-speaker"] and m == "POST":
             b = self._body_json()
-            n = diarize.rename_speaker(s, b.get("old", ""), b.get("new", ""))
+            if b.get("source") is not None:  # a line with no speaker yet: name everyone heard on that input
+                n = diarize.name_source(s, str(b["source"]), b.get("new", ""))
+            else:
+                n = diarize.rename_speaker(s, b.get("old", ""), b.get("new", ""))
             projects.Project(s.meta.get("module", "")).add_person(b.get("new", ""))
             return self._json({"renamed": n})
         if rest == ["delete-audio"] and m == "POST":
