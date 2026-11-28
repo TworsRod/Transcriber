@@ -4,6 +4,7 @@ Free, private, offline. Uses faster-whisper (speech to text) and Ollama (notes).
 Works on Windows and Mac. See README.md.
 """
 import json
+import os
 import queue
 import threading
 import time
@@ -20,7 +21,11 @@ SAMPLE_RATE = 16000
 OUT_ROOT = Path.home() / "TranscribeNotes"
 OLLAMA_URL = "http://127.0.0.1:11434"
 
-WHISPER_MODELS = ["tiny", "base", "small", "medium"]
+# Bigger = more accurate but slower. "small" is a good default on a normal laptop CPU.
+# "turbo" and "distil-large-v3" are the most accurate but need a stronger computer
+# (they cannot translate; distil-large-v3 is English only).
+WHISPER_MODELS = ["tiny", "base", "small", "turbo", "distil-large-v3", "medium"]
+NO_TRANSLATE_MODELS = {"turbo", "distil-large-v3"}
 LANGUAGES = {
     "Auto-detect": None, "English": "en", "Chinese": "zh", "Malay": "ms",
     "Tamil": "ta", "Japanese": "ja", "Korean": "ko", "French": "fr",
@@ -115,13 +120,16 @@ class Engine:
         self.chunks = queue.Queue()
         self.model = None
 
-    def start(self, sources, model_name, language, translate):
+    def start(self, sources, model_name, language, translate, glossary=""):
         """sources: {label: soundcard device}"""
         self.stop_flag.clear()
         self.on_status(f"Loading speech model '{model_name}' (first time downloads it)...")
         from faster_whisper import WhisperModel
-        self.model = WhisperModel(model_name, device="cpu", compute_type="int8")
+        self.model = WhisperModel(model_name, device="cpu", compute_type="int8",
+                                  cpu_threads=min(8, os.cpu_count() or 4))
         self.language, self.translate = language, translate
+        self.glossary = glossary.strip()
+        self.last_text = {}
         t = threading.Thread(target=self._transcribe_loop, daemon=True)
         t.start()
         self.threads = [t]
@@ -159,16 +167,25 @@ class Engine:
             except queue.Empty:
                 continue
             try:
+                # Quiet mics: scale the chunk up so speech is clearly audible to the model.
+                peak = float(np.max(np.abs(chunk))) if len(chunk) else 0.0
+                if 0.005 < peak < 0.5:
+                    chunk = chunk * min(0.7 / peak, 12.0)
+                # Context: course terms + the end of the previous sentence help it pick
+                # the right words ("why" vs "what") and spell terms correctly.
+                prompt = " ".join(p for p in (self.glossary, self.last_text.get(label, "")) if p) or None
                 segments, _ = self.model.transcribe(
                     chunk,
                     language=self.language,
                     task="translate" if self.translate else "transcribe",
                     vad_filter=True,
-                    beam_size=1,
+                    beam_size=5,
+                    initial_prompt=prompt,
                     condition_on_previous_text=False,
                 )
                 text = " ".join(s.text.strip() for s in segments).strip()
                 if text:
+                    self.last_text[label] = text[-200:]
                     self.on_text(label, text)
             except Exception as e:
                 self.on_status(f"Transcription problem: {e}")
@@ -244,7 +261,7 @@ class App(tk.Tk):
         opts.pack(fill="x", **pad)
         ttk.Label(opts, text="Accuracy/speed:").pack(side="left")
         self.model_cb = ttk.Combobox(opts, values=WHISPER_MODELS, state="readonly", width=8)
-        self.model_cb.set("base")
+        self.model_cb.set("small")
         self.model_cb.pack(side="left", padx=4)
         ttk.Label(opts, text="Language:").pack(side="left", padx=(12, 0))
         self.lang_cb = ttk.Combobox(opts, values=list(LANGUAGES), state="readonly", width=12)
@@ -253,6 +270,12 @@ class App(tk.Tk):
         self.translate = tk.BooleanVar(value=False)
         ttk.Checkbutton(opts, text="Translate speech into English",
                         variable=self.translate).pack(side="left", padx=12)
+
+        gl = ttk.Frame(self)
+        gl.pack(fill="x", **pad)
+        ttk.Label(gl, text="Course terms (optional, comma-separated):").pack(side="left")
+        self.glossary = ttk.Entry(gl)
+        self.glossary.pack(side="left", fill="x", expand=True, padx=4)
 
         btns = ttk.Frame(self)
         btns.pack(fill="x", **pad)
@@ -341,7 +364,12 @@ class App(tk.Tk):
         self.stop_btn.config(state="normal")
         self.notes_btn.config(state="disabled")
         self.engine = Engine(lambda l, t: self.ui_q.put(("text", l, t)), self.say)
-        args = (sources, self.model_cb.get(), LANGUAGES[self.lang_cb.get()], self.translate.get())
+        model = self.model_cb.get()
+        if self.translate.get() and model in NO_TRANSLATE_MODELS:
+            model = "small"  # these models can't translate
+            self.say("Translation needs a different model, so using 'small' for this session.")
+        args = (sources, model, LANGUAGES[self.lang_cb.get()], self.translate.get(),
+                self.glossary.get())
 
         def go():
             try:
