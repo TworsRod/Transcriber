@@ -147,3 +147,61 @@ def test_phone_mic_end_to_end(tmp_path):
     finally:
         hub.stop()
         httpd.shutdown()
+
+
+def test_jobs_queue_and_cancel(tmp_path):
+    """Heavy jobs take turns, a waiting one can be cancelled, and a running import can be stopped."""
+    fakes.install(tmp_path, pace=0.002)
+    state = web.AppState()
+    state.gates["heavy"] = threading.Semaphore(1)
+    release, started = threading.Event(), threading.Event()
+
+    def slow(progress):
+        started.set()
+        release.wait(10)
+        return "done"
+    a = state.start_job("polish", "", slow)
+    assert started.wait(5)
+    b = state.start_job("polish", "", lambda p: "second")
+    c = state.start_job("polish", "", lambda p: "third")
+    time.sleep(0.8)
+    assert a["state"] == "running" and b["state"] == "queued" and c["state"] == "queued"
+    state.cancel_job(c["id"])
+    time.sleep(0.8)
+    assert c["done"] and c["cancelled"]
+    try:
+        state.cancel_job(a["id"])      # a polish can't be stopped half way
+        assert False
+    except web.ApiError:
+        pass
+    release.set()
+    for _ in range(40):
+        if b["done"]:
+            break
+        time.sleep(0.2)
+    assert a["result"] == "done" and b["result"] == "second" and not b["error"]
+    # a light job is never held up by the queue
+    d = state.start_job("backup", "", lambda p: "quick")
+    time.sleep(0.5)
+    assert d["done"] and d["result"] == "quick"
+
+
+def test_app_stays_open_while_work_runs(tmp_path):
+    """Closing the window must not stop a running job; the app quits only once everything is finished."""
+    fakes.install(tmp_path, pace=0.002)
+    state = web.AppState()
+    state.hub.last_seen = 0
+    release = threading.Event()
+    job = state.start_job("backup", "", lambda p: release.wait(10))
+    class Srv:
+        def shutdown(self): pass
+    orig_sleep = time.sleep
+    web.watch_window(state, Srv(), grace=0)
+    orig_sleep(3)
+    assert not state.quit_event.is_set()
+    release.set()
+    for _ in range(20):
+        if state.quit_event.is_set():
+            break
+        orig_sleep(0.5)
+    assert state.quit_event.is_set()

@@ -78,7 +78,7 @@ function md(src) {
 let es;
 function connect() {
   es = new EventSource("/api/events");
-  es.onopen = () => { loadState().then(() => { loadSessions(); route(true); }); };
+  es.onopen = () => { loadState().then(() => { loadSessions(); loadJobs(); route(true); }); };
   es.onmessage = (e) => on(JSON.parse(e.data));
 }
 function on(m) {
@@ -109,8 +109,32 @@ function on(m) {
     case "toast": toast(m.text, m.level === "error" ? "error" : "info"); break;
   }
 }
+const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
+async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
+function paintRunning() {
+  const el = $("#running"); if (!el) return;
+  const jobs = Object.values(S.jobs).filter((j) => !j.done && j.kind !== "backup" && j.kind !== "terms");
+  el.hidden = !jobs.length;
+  if (!jobs.length) { el.innerHTML = ""; return; }
+  const title = (j) => { const m = S.sessions.find((x) => x.id === j.session); return m ? (m.title || m.module || "Note") : ""; };
+  const pct = (j) => { const m = /(\d+)%/.exec(j.message || ""); return m ? +m[1] : null; };
+  el.innerHTML = `<h2>Running (${jobs.length})</h2>` + jobs.map((j) => {
+    const p = pct(j), cancel = j.state === "queued" || j.kind === "import";
+    const name = JOB_LABEL[j.kind] || "Working";
+    const where = j.session ? `<a href="#/n/${encodeURIComponent(j.session)}">${esc(title(j) || "Open note")}</a>` : "";
+    return `<div class="job"><div class="job-top"><strong>${esc(name)}</strong>${where}</div>
+      <p class="job-msg">${esc(j.state === "queued" ? (j.message === "Starting..." ? "Waiting for its turn..." : j.message) : (j.message || "Working..."))}</p>
+      ${p != null ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="${esc(name)}"><i style="width:${p}%"></i></div>` : ""}
+      ${cancel ? `<button class="btn-text" data-cancel="${esc(j.id)}" type="button">Cancel</button>` : ""}</div>`;
+  }).join("");
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cancel]"); if (!b) return;
+  b.disabled = true; api(`/api/jobs/${encodeURIComponent(b.dataset.cancel)}/cancel`, { body: {} }).catch((err) => { fail(err); b.disabled = false; });
+});
 function onJob(j) {
   S.jobs[j.id] = j;
+  paintRunning();
   const N = S.N;
   if (N && j.session === N.id) {
     if (j.kind === "import" && !j.done) debouncedReload();
@@ -126,7 +150,8 @@ function onJob(j) {
     if (j.kind === "pull" && !j.error) { toast(`${j.result} is ready and now used for notes.`, "info", 8000); loadState(); }
     if (j.kind === "backup" && !j.error) toast(`Backed up (${j.result} files copied).`, "info", 2500);
     if (j.kind === "terms") { if (location.hash === "#/modules") route(true); }
-    setTimeout(() => { delete S.jobs[j.id]; paintJobs(); }, 600);
+    setTimeout(() => { delete S.jobs[j.id]; paintJobs(); paintRunning(); }, 600);
+    if (j.cancelled) toast("Stopped.", "info", 2500);
   }
 }
 const debouncedReload = debounce(() => reloadNote().then(() => { paintTranscript(); paintBar(); }), 1500);
@@ -139,7 +164,7 @@ function applyDisplay(s) {
 }
 async function loadState() { S.state = await api("/api/state"); applyDisplay(S.state.settings); if (S.state.recovered.length) toast("A recording was cut short last time. The audio and text up to that point are saved in your notes.", "info", 12000); S.recordingId = S.state.recording; S.started = S.state.started || 0; paintBanner(); paintPill(); }
 async function loadSessions() {
-  try { const r = await api("/api/sessions"); S.sessions = r.sessions; S.recordingId = r.recording; paintRail(); paintPill(); } catch (e) { /* the rail just stays as it was */ }
+  try { const r = await api("/api/sessions"); S.sessions = r.sessions; S.recordingId = r.recording; paintRail(); paintPill(); paintRunning(); } catch (e) { /* the rail just stays as it was */ }
 }
 async function reloadNote() {
   if (!S.N) return;
