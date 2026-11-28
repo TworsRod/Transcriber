@@ -147,7 +147,7 @@ function onJob(j) {
     if (j.kind === "benchmark" && j.error && S.onBenchmark) S.onBenchmark("The benchmark didn't finish: " + j.error);
     if (j.kind === "gpu") { if (!j.error) toast(j.result, "info", 12000); ["gpu-install", "gpu-remove"].forEach((i) => { const b = $("#" + i); if (b) b.disabled = false; }); if (S.onGpu) S.onGpu(); }
     if (j.kind === "repair") { if (S.onRepair) S.onRepair(); if (!j.error) toast(j.result, "info", 12000); }
-    if (j.kind === "update" && !j.error) toast(j.result === "updated" ? "Updated. Close this window and open Live Transcriber again to use the new version." : "You already have the latest version.", "info", 12000);
+    if (j.kind === "update" && !j.error) { toast(j.result === "updated" ? "Updated. Press Restart now at the top to start using the new version." : "You already have the latest version.", "info", 12000); loadState(); }
     if (N && j.session === N.id) { N.streaming = false; reloadNote().then(paintAll); }
     if (j.kind === "pull" && !j.error) { toast(`${j.result} is ready and now used for notes.`, "info", 8000); loadState(); }
     if (j.kind === "backup" && !j.error) toast(`Backed up (${j.result} files copied).`, "info", 2500);
@@ -198,6 +198,10 @@ function paintRail() {
 }
 function paintBanner() {
   const u = S.state && S.state.update;
+  if (S.state && S.state.running_version !== S.state.version) {  // new files are on disk, but the old program is still running
+    $("#banner").innerHTML = `<div class="banner"><span>Updated to version ${esc(S.state.version)}. Restart to start using it.</span><button class="btn btn-primary" id="restart" type="button">Restart now</button></div>`;
+    $("#restart").onclick = restartApp; return;
+  }
   $("#banner").innerHTML = u ? `<div class="banner"><span>Version ${esc(u)} is ready.</span><button class="btn btn-primary" id="upd" type="button">Update now</button></div>` : "";
   const b = $("#upd"); if (b) b.onclick = applyUpdate;
 }
@@ -208,6 +212,9 @@ function paintPill() {
   if (!id || here) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
   el.innerHTML = `<a class="rec-link" href="#/n/${encodeURIComponent(id)}"><span class="dot pulse"></span>Recording, back to note</a>`;
+}
+async function restartApp() {
+  try { await api("/api/restart", { body: {} }); document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Restarting Live Transcriber. A new window opens in a few seconds. You can close this one.</p>`; } catch (e) { fail(e); }
 }
 async function applyUpdate() {
   try { await api("/api/update/apply", { body: {} }); toast("Updating..."); } catch (e) { fail(e); }
@@ -781,7 +788,7 @@ function settingsView() {
   $("#repair").onclick = () => { $("#repair").disabled = true; api("/api/repair", { body: {} }).catch((e) => { fail(e); $("#repair").disabled = false; }); };
   S.onRepair = () => { const b = $("#repair"); if (b) b.disabled = false; };
   api("/api/update/rollback").then((r) => { if (r.version) { $("#rb-row").hidden = false; $("#rb").textContent = `Go back to version ${r.version}`; } }).catch(() => {});
-  $("#rb").onclick = () => api("/api/update/rollback", { body: {} }).then((r) => { $("#rb-msg").textContent = `Went back to ${r.version}. Close this window and open Live Transcriber again.`; $("#rb").disabled = true; }).catch(fail);
+  $("#rb").onclick = () => api("/api/update/rollback", { body: {} }).then((r) => { $("#rb-msg").textContent = `Went back to ${r.version}. Press Restart now at the top.`; $("#rb").disabled = true; loadState(); }).catch(fail);
 }
 
 /* ---------- keyboard shortcuts: Alt+R record/stop, Alt+F flag, Alt+N your notes, Alt+/ search (Option on a Mac) */
