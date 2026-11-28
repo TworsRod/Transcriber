@@ -99,7 +99,7 @@ class Session:
 
     def add_segment(self, t0, t1, text, source=""):
         with self._lock:
-            seg = {"t0": round(float(t0), 2), "t1": round(float(t1), 2), "text": text, "source": source, "speaker": ""}
+            seg = {"t0": round(float(t0), 2), "t1": round(float(t1), 2), "text": text, "source": source, "speaker": (self.meta.get("source_names") or {}).get(source, "")}
             keys = [s["t0"] for s in self.segments]
             idx = bisect.bisect_right(keys, seg["t0"])
             self.segments.insert(idx, seg)

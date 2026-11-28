@@ -315,3 +315,7 @@ html[data-contrast="high"] .btn, html[data-contrast="high"] .search, html[data-c
 }
 
 body.dragging::after { content: "Drop to add it"; position: fixed; inset: 12px; z-index: 80; display: grid; place-items: center; font-size: 1.4rem; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--paper) 88%, transparent); border: 2px dashed var(--accent); border-radius: 16px; pointer-events: none; }
+
+button.who { font: inherit; font-weight: 700; margin-right: 8px; padding: 0; min-height: 0; border: 0; background: none; color: inherit; cursor: pointer; border-bottom: 1px dotted var(--muted); }
+button.who:hover, button.who:focus-visible { color: var(--accent); }
+.who-edit { width: 9rem; min-height: 0; padding: 0 8px; margin-right: 8px; }

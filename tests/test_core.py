@@ -561,3 +561,15 @@ def test_speaker_split_inside_a_line_and_mic_vs_computer():
     two = [{"t0": 0, "t1": 3, "text": "hello", "source": "Mic"}, {"t0": 4, "t1": 7, "text": "hi there", "source": "Computer"}]
     assert diarize.assign_speakers(two, [(0, 3, 0), (4, 7, 0)]) == 1   # same voice cluster, one source each
     assert diarize.assign_speakers(two, [(0, 3, 0), (4, 7, 0)], by_source=True) == 2  # you versus the call
+
+
+def test_name_a_source_applies_now_and_to_new_lines(tmp_path):
+    from lt import diarize, store
+    s = store.Session.create("", "x", root=tmp_path)
+    s.add_segment(0, 2, "hello", "Mic"); s.add_segment(2, 4, "hi", "Mic (computer audio)")
+    assert diarize.name_source(s, "Mic", "Rod") == 1
+    assert [g["speaker"] for g in s.segments] == ["Rod", ""]
+    s.add_segment(5, 6, "later line", "Mic")  # a line that arrives afterwards while recording
+    assert s.segments[-1]["speaker"] == "Rod"
+    assert diarize.name_source(s, "Mic", "Rod B") == 2  # renaming again changes all of that input's lines
+    assert [g["speaker"] for g in s.segments] == ["Rod B", "", "Rod B"]

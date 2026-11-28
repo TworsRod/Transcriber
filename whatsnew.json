@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.20.0",
+    "items": [
+      "Click a speaker's name right in the transcript to rename them. It works while recording too, and typing an existing name merges two speakers."
+    ]
+  },
+  {
     "v": "2.19.0",
     "items": [
       "Speaker labels are much better at telling people apart. Before, two people could be merged into one speaker.",
