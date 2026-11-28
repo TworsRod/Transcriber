@@ -1,5 +1,15 @@
 [
   {
+    "v": "2.21.1",
+    "items": [
+      "Fixed: Computer audio recorded nothing on Windows. The app now switches on Windows' audio system for each part of itself that needs it (error 0x800401f0, shown in Test my setup).",
+      "Computer audio now follows your headphones. If you plug in or switch the sound output in Windows, recording carries on from the new output.",
+      "The device list is refreshed every time you press Record.",
+      "If the computer's sound stays silent for 10 seconds, you get a clear message saying what to check.",
+      "The error log now hides the app's folder name too, and no longer fills with harmless 'connection aborted' messages."
+    ]
+  },
+  {
     "v": "2.21.0",
     "items": [
       "New: speaker labels while you record. Turn on 'Show speaker labels while recording' in Settings (Advanced). Voices show as Speaker 1, 2 and so on, and you can click one to rename it.",

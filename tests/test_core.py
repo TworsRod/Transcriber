@@ -609,3 +609,40 @@ def test_live_speaker_label_lands_on_the_right_line(tmp_path):
     s.segments[0]["speaker"] = "Rod"  # a name the student typed in the meantime is never overwritten
     state.AppState._on_speaker(fake, s, "Mic", 0.0, "Speaker 3")
     assert [g.get("speaker") for g in s.segments] == ["Rod", "Speaker 1"] and len(seen) == 2
+
+
+def test_moved_output_follows_the_default_speaker(monkeypatch):
+    from types import SimpleNamespace as NS
+    from lt import audio
+    sc = NS(default_speaker=lambda: NS(name="Headphones"), get_microphone=lambda n, include_loopback: NS(name=n))
+    monkeypatch.setattr(audio, "import_soundcard", lambda: sc)
+    assert audio.moved_output(NS(name="Speakers")).name == "Headphones"
+    assert audio.moved_output(NS(name="Headphones")) is None
+
+
+def test_audio_lists_devices_from_a_worker_thread():
+    import sys
+    import threading
+    from lt import audio
+    out = {}
+
+    def work():
+        audio.com_init()
+        audio.com_init()  # a second call must be harmless
+        if sys.platform == "win32":  # the web server asks for devices on a fresh thread each time
+            try:
+                audio.list_sources()
+            except Exception as e:
+                out["err"] = str(e)
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    assert "0x800401f0" not in out.get("err", "")
+
+
+def test_log_scrub_hides_install_and_home_folders():
+    from lt import diag
+    home = "C:" + "\\Us" + "ers\\Zed"
+    raw = f'File "{home}\\OneDrive\\My Stuff\\App-main\\lt\\web.py", line 9\nFile "{home}\\AppData\\Python312\\Lib\\socket.py", line 2'
+    out = diag.scrub(raw)
+    assert "My Stuff" not in out and "OneDrive" not in out and "Zed" not in out and "lt\\web.py" in out

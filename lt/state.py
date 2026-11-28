@@ -178,6 +178,8 @@ class AppState:
                         job["cancelled"] = True
             except llm.OllamaError as e:
                 job["error"] = str(e)
+            except FileNotFoundError:
+                job["error"] = "That note was deleted or moved while this was running, so nothing was saved."
             except Exception as e:  # shown to the user in plain words
                 job["error"] = str(e) or e.__class__.__name__
                 traceback.print_exc()
@@ -246,7 +248,7 @@ class AppState:
         from . import engine as eng
         if self.recording or self.starting:
             raise ApiError("Already recording.")
-        computer, mics = ({}, {}) if only else self.devices()
+        computer, mics = ({}, {}) if only else self.devices(refresh=True)  # headphones may have been plugged in since the app opened
         sources = dict(only or {})
         if use_computer and computer:
             label = next(iter(computer))

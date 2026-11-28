@@ -3,6 +3,7 @@ import difflib
 import os
 import queue
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -151,6 +152,7 @@ class Engine:
         self.peaks = {}
         self._last_level = 0.0
         self.warned_silent = False
+        self.warned_src = set()
         self.t_start = 0.0
         self.on_partial = on_partial  # (label, text): the words heard so far, before the sentence is final
         self.partials = False
@@ -209,42 +211,55 @@ class Engine:
         self.session.save()
 
     def _capture_loop(self, label, dev):
+        audio.com_init()
         seg = audio.Segmenter()
         writer = audio.open_wav_writer(self.parts[label])
         last_partial = time.time()
         last_len = 0
-        last_flush = time.time()
+        last_flush = last_follow = time.time()
         try:
-            with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=SAMPLE_RATE // 8) as rec:
-                while not self.stop_flag.is_set():
-                    data = rec.record(numframes=SAMPLE_RATE // 8)
-                    block = np.asarray(data, dtype=np.float32).reshape(-1)
-                    audio.write_block(writer, block)
-                    self._level(label, block)
-                    if time.time() - last_flush > 5:
-                        last_flush = time.time()
-                        audio.flush_wav(writer)
-                    got = seg.feed(block)
-                    if seg.flushed:
-                        seg.flushed = False
-                        last_len = 0
-                        with self.lock:
-                            self.final_end[label] = seg.consumed / SAMPLE_RATE
-                            self.pending.pop(label, None)
+            follow = label.endswith("(computer audio)") and sys.platform == "win32"
+            while True:
+                moved = None
+                with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=SAMPLE_RATE // 8) as rec:
+                    while not self.stop_flag.is_set():
+                        if follow and time.time() - last_follow > 3:  # headphones plugged in or output switched: keep recording what is played
+                            last_follow = time.time()
+                            moved = audio.moved_output(dev)
+                            if moved:
+                                break
+                        data = rec.record(numframes=SAMPLE_RATE // 8)
+                        block = np.asarray(data, dtype=np.float32).reshape(-1)
+                        audio.write_block(writer, block)
+                        self._level(label, block)
+                        if time.time() - last_flush > 5:
+                            last_flush = time.time()
+                            audio.flush_wav(writer)
+                        got = seg.feed(block)
+                        if seg.flushed:
+                            seg.flushed = False
+                            last_len = 0
+                            with self.lock:
+                                self.final_end[label] = seg.consumed / SAMPLE_RATE
+                                self.pending.pop(label, None)
+                        if got is not None:
+                            self.chunks.put((label, got[0], got[1]))
+                        elif self.partials and time.time() - last_partial >= self.partial_gap:
+                            last_partial = time.time()
+                            # only re-listen when there is at least half a second of new speech
+                            if len(seg.buf) - last_len >= SAMPLE_RATE // 2:
+                                snap = seg.peek()
+                                if snap is not None:
+                                    last_len = len(seg.buf)
+                                    with self.lock:
+                                        self.pending[label] = snap
+                    got = seg.flush()
                     if got is not None:
                         self.chunks.put((label, got[0], got[1]))
-                    elif self.partials and time.time() - last_partial >= self.partial_gap:
-                        last_partial = time.time()
-                        # only re-listen when there is at least half a second of new speech
-                        if len(seg.buf) - last_len >= SAMPLE_RATE // 2:
-                            snap = seg.peek()
-                            if snap is not None:
-                                last_len = len(seg.buf)
-                                with self.lock:
-                                    self.pending[label] = snap
-                got = seg.flush()
-                if got is not None:
-                    self.chunks.put((label, got[0], got[1]))
+                if not moved or self.stop_flag.is_set():
+                    break
+                dev = moved
+                self.on_status(f"Sound output changed. Now recording from {dev.name}.")
         except Exception as e:  # device problems should not crash the app
             self.on_status(f"Audio problem with '{label}': {e}")
         finally:
@@ -262,6 +277,9 @@ class Engine:
         if not self.warned_silent and time.time() - self.t_start > 10 and self.peaks and max(self.peaks.values()) < self.SILENT:
             self.warned_silent = True  # only if every source is silent, so an idle Zoom track doesn't nag
             self.on_status("No sound heard yet. Check the right microphone is chosen and not muted.")
+        elif label.endswith("(computer audio)") and label not in self.warned_src and time.time() - self.t_start > 10 and self.peaks.get(label, 1) < self.SILENT:
+            self.warned_src.add(label)  # the computer's own sound is silent while something else is not
+            self.on_status("No computer sound heard yet. Check the video is playing, the volume is up, and Windows is playing through the same output you ticked.")
 
     def is_echo(self, label, start, end, text):
         """With microphone + computer audio, the mic also hears the speakers. Skip a line that
