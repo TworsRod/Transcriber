@@ -116,3 +116,20 @@ def test_updater(tmp_path, monkeypatch):
     try: updater.apply_update("file://" + str(bad), app); assert False
     except RuntimeError: pass
     assert updater.update_available("http://127.0.0.1:1") is None
+
+
+def test_diarize_assign_and_rename(tmp_path):
+    from lt import diarize
+    s = store.Session.create("D", root=tmp_path)
+    s.add_segment(0, 4, "hello class", "Mic")
+    s.add_segment(5, 9, "yes professor", "Mic")
+    s.add_segment(10, 12, "next slide", "Mic")
+    s.add_segment(30, 31, "no overlap", "Mic")
+    turns = [(0, 4.5, 3), (4.5, 9.5, 1), (9.5, 12, 3)]
+    assert diarize.assign_speakers(s.segments, turns) == 2
+    assert [g["speaker"] for g in s.segments] == ["Speaker 1", "Speaker 2", "Speaker 1", ""]
+    assert diarize.speakers_in(s) == ["Speaker 1", "Speaker 2"]
+    assert diarize.rename_speaker(s, "Speaker 2", "Prof Tan") == 1
+    s2 = store.Session.load(s.folder)
+    assert s2.segments[1]["speaker"] == "Prof Tan" and "Prof Tan:" in s2.plain_text()
+    assert s2.meta["multi_source"] is False

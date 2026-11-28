@@ -13,7 +13,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from lt import audio, config, exporters, llm, rag, store, updater
+from lt import audio, config, diarize, exporters, llm, rag, store, updater
 from lt.engine import LANGUAGES, NO_TRANSLATE_MODELS, WHISPER_MODELS, Engine
 from lt.importer import import_file
 
@@ -314,6 +314,20 @@ class App(tk.Tk):
         ttk.Button(tb3, text="Save details", command=self.save_details).pack(side="left")
         self.tb3 = tb3
 
+        tb4 = ttk.Frame(right)
+        tb4.pack(fill="x", pady=2)
+        ttk.Button(tb4, text="Label speakers", command=self.label_speakers).pack(side="left")
+        ttk.Label(tb4, text=" how many people (blank = auto):").pack(side="left")
+        self.nspk_var = tk.StringVar()
+        ttk.Entry(tb4, textvariable=self.nspk_var, width=4).pack(side="left", padx=4)
+        ttk.Label(tb4, text="   Rename").pack(side="left")
+        self.spk_cb = ttk.Combobox(tb4, state="readonly", width=14, values=[])
+        self.spk_cb.pack(side="left", padx=4)
+        ttk.Label(tb4, text="to").pack(side="left")
+        self.spk_new = tk.StringVar()
+        ttk.Entry(tb4, textvariable=self.spk_new, width=16).pack(side="left", padx=4)
+        ttk.Button(tb4, text="Rename", command=self.rename_speaker).pack(side="left")
+
         self.inner = ttk.Notebook(right)
         self.inner.pack(fill="both", expand=True, pady=4)
         f, self.view = scrolled_segments(self.inner, on_click=self.on_line_click)
@@ -558,6 +572,48 @@ class App(tk.Tk):
         set_text(self.trans_text, tr[-1].read_text(encoding="utf-8") if tr else "")
         self.title_var.set(sess.meta.get("title", ""))
         self.mod_var.set(sess.meta.get("module", ""))
+        self._refresh_speakers()
+
+    def _refresh_speakers(self):
+        names = diarize.speakers_in(self.cur) if self.cur else []
+        self.spk_cb["values"] = names
+        self.spk_cb.set(names[0] if names else "")
+
+    def label_speakers(self):
+        sess = self.cur
+        if not sess or not sess.segments:
+            messagebox.showinfo("Nothing yet", "Open a session with a transcript first.")
+            return
+        if not sess.has_audio:
+            messagebox.showinfo("No audio", "This session has no saved audio, so speakers can't be worked out.")
+            return
+        txt = self.nspk_var.get().strip()
+        n = int(txt) if txt.isdigit() and int(txt) > 0 else None
+        self.say("Preparing speaker detection (first time downloads about 35 MB)...")
+
+        def go():
+            try:
+                found = diarize.label_session(sess, n, self.say)
+
+                def show():
+                    if self.cur is sess:
+                        self.view.render(sess)
+                        self._refresh_speakers()
+                self.ui(show)
+                self.say(f"Found {found} speaker(s). Rename them on the right if you like." if found
+                         else "Couldn't tell speakers apart (too little speech?).")
+            except Exception as e:
+                self.say(f"Speaker labels failed: {e}")
+        threading.Thread(target=go, daemon=True).start()
+
+    def rename_speaker(self):
+        old, new = self.spk_cb.get(), self.spk_new.get().strip()
+        if not (self.cur and old and new):
+            return
+        diarize.rename_speaker(self.cur, old, new)
+        self.spk_new.set("")
+        self.view.render(self.cur)
+        self._refresh_speakers()
 
     def save_notes_edit(self):
         if self.cur is None:

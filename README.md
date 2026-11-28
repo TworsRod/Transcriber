@@ -10,6 +10,7 @@ Free, private, works offline. Nothing leaves your computer and nothing needs a s
 - AI notes (summary, key points, definitions, examples, action items), plus optional live notes while you record
 - Export to Word, PDF or Markdown (Notion imports Markdown)
 - Translate notes/transcripts into other languages
+- Speaker labels ("Speaker 1/2...", renameable), worked out offline from the saved audio
 - "Ask your lectures": ask a question and get an answer from your own transcripts
 - One-click updates from inside the app
 
@@ -65,6 +66,8 @@ Windows needs nothing extra. The microphone works on both (allow microphone acce
 - **Translate** turns the notes (or the transcript if there are no notes yet) into another language.
 - **Export** to Word, PDF or Markdown. Notion: choose Markdown, then in Notion use Import > Markdown.
 - Click any line of a transcript to hear it again from there (needs the audio saved; every session recorded here has it).
+
+**Speaker labels:** open a session and press **Label speakers**. It listens to the saved audio and tags each line "Speaker 1", "Speaker 2"... (first time it downloads about 35 MB, no account needed). Type how many people spoke if you know (it's more accurate), then rename "Speaker 1" to a real name. It works best with clear, separate voices; if two people talk over each other, or one line contains both voices, it picks the main speaker.
 
 **Ask your lectures tab**: type a question, choose one session or all, press Ask. Answers list which session and time they came from.
 
