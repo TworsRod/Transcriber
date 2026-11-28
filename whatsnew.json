@@ -1,5 +1,12 @@
 [
   {
+    "v": "2.22.0",
+    "items": [
+      "Settings are now kept separately for each computer. Things like your microphone, speech model, graphics card, folders and display choices no longer get overwritten when the same data folder is used on a PC and a Mac. Your existing settings carry over automatically.",
+      "New Save settings, Export settings and Import settings buttons at the bottom of Settings. Export is for moving your choices to another computer."
+    ]
+  },
+  {
     "v": "2.21.2",
     "items": [
       "Fixed: Computer audio on Windows still couldn't read audio devices (error 0x100000001) in 2.21.1. The audio library is now loaded before Windows audio is switched on, in the order it expects."

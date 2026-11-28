@@ -845,6 +845,9 @@ function settingsView() {
     <label class="check"><input type="checkbox" id="reduce_noise" ${s.reduce_noise ? "checked" : ""}><span>Reduce background noise<small>Turns down steady hum and fans before listening. Try it in noisy rooms. Uses a little more processing.</small></span></label></div>
     <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to this.</span></div>
   </section>
+  <section class="section"><h2>Save and move settings</h2>
+    <div class="row"><button class="btn" id="save-settings" type="button">Save settings</button><button class="btn" id="export-settings" type="button">Export settings</button><button class="btn" id="import-settings" type="button">Import settings</button><input type="file" id="import-file" accept=".json,application/json" hidden><span class="hint">Settings save as you change them. Things tied to this computer (microphone, speech model, graphics card, folders, display) are kept separately for each computer, so the same data folder can be used on a PC and a Mac. Export is for moving your choices to another computer.</span></div>
+  </section>
   <section class="section"><h2>Display</h2>
     <div class="field"><label for="ui_text">Text size</label>${sel("ui_text", [["normal", "Normal"], ["large", "Large"], ["xlarge", "Extra large"]], s.ui_text || "normal")}</div>
     <div class="field"><label for="ui_theme">Colours</label>${sel("ui_theme", [["auto", "Match my computer"], ["light", "Light"], ["dark", "Dark"]], s.ui_theme || "auto")}</div>
@@ -902,6 +905,10 @@ function settingsView() {
   $("#live_speakers").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("speakers").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   ["live_speakers", "live_typing", "translate_to_en", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
+  $("#save-settings").onclick = () => api("/api/settings/save", { body: {} }).then(() => toast("Settings saved for this computer.")).catch(fail);
+  $("#export-settings").onclick = () => api("/api/settings/export").then((d) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = "live-transcriber-settings.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Settings exported."); }).catch(fail);
+  $("#import-settings").onclick = () => $("#import-file").click();
+  $("#import-file").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const r = await api("/api/settings/import", { body: JSON.parse(await f.text()) }); S.state.settings = r.settings; toast(`Imported ${r.applied} settings.`); settingsView(); } catch (x) { fail(new Error("That doesn't look like a settings file from this app.")); } };
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
   const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});
   usage();

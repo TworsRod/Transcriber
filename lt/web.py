@@ -194,6 +194,15 @@ class Handler(BaseHTTPRequestHandler):
             a.settings.update({k: v for k, v in body.items() if k in allowed})
             a.save_settings()
             return self._json({"settings": a.settings})
+        if parts == ["settings", "save"] and m == "POST":
+            a.save_settings()
+            return self._json({"saved": True, "machine": config.machine_id()})
+        if parts == ["settings", "export"] and m == "GET":
+            return self._json({"live_transcriber_settings": 1, **config.export_settings(a.settings)})
+        if parts == ["settings", "import"] and m == "POST":
+            n = config.import_settings(a.settings, self._body_json())
+            a.save_settings()
+            return self._json({"applied": n, "settings": a.settings})
         if parts == ["devices"] and m == "GET":
             c, mi = a.devices(refresh=q.get("refresh") == "1")
             return self._json({"computer": list(c), "mics": list(mi)})
