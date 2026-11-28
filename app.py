@@ -16,7 +16,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from lt import tray, config, engine, web
+from lt import tray, config, engine, selfcheck, web
 
 RUNNING = config.DATA_DIR / ".running.json"
 
@@ -86,6 +86,9 @@ def main():
             icon = None  # no icon is fine: the app works the same without it
     state.tray_on = icon is not None  # with an icon the app stays in the corner after the window closes
     web.watch_window(state, httpd)
+    t = threading.Timer(30, selfcheck.run, args=(state,))  # a quiet check once the app has settled
+    t.daemon = True
+    t.start()
     engine.preload(state.settings.get("whisper_model", "auto"))  # warm up while the window opens
     open_window(url)
     print(f"Live Transcriber is running. If no window opened, go to:\n{url}\n"

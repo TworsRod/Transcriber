@@ -41,6 +41,7 @@ DEFAULT_SETTINGS = {
     "backup_dir": "",
     "onboarded": False,
     "seen_version": "",
+    "selfcheck_at": 0,
     "ui_text": "normal",
     "ui_contrast": False,
     "ui_theme": "auto",
