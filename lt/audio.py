@@ -1,6 +1,5 @@
 """Audio helpers: finding devices, cutting speech into chunks, WAV files, playback."""
 import os
-import threading
 import wave
 
 import numpy as np
@@ -181,54 +180,6 @@ def mix_wavs(paths, out_path):
 def wav_duration(path):
     with wave.open(str(path), "rb") as r:
         return r.getnframes() / r.getframerate()
-
-
-class Player:
-    """Plays part of a session's audio from a chosen time. One thing plays at a time."""
-
-    def __init__(self, on_position=None, on_error=None):
-        self.on_position = on_position
-        self.on_error = on_error
-        self._stop = threading.Event()
-        self._thread = None
-
-    def play(self, path, start_s):
-        self.stop()
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(str(path), float(start_s), self._stop), daemon=True)
-        self._thread.start()
-
-    def stop(self):
-        self._stop.set()
-        t = self._thread
-        if t and t.is_alive() and t is not threading.current_thread():
-            t.join(timeout=2)
-
-    @property
-    def playing(self):
-        return bool(self._thread and self._thread.is_alive() and not self._stop.is_set())
-
-    def _run(self, path, start_s, stop):
-        try:
-            sc = import_soundcard()
-            spk = sc.default_speaker()
-            with wave.open(path, "rb") as r, spk.player(samplerate=r.getframerate(), channels=1) as out:
-                rate = r.getframerate()
-                r.setpos(min(int(start_s * rate), r.getnframes()))
-                pos = start_s
-                step = rate // 2
-                while not stop.is_set():
-                    raw = r.readframes(step)
-                    if not raw:
-                        break
-                    data = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
-                    out.play(data)
-                    pos += len(data) / rate
-                    if self.on_position:
-                        self.on_position(pos)
-        except Exception as e:
-            if self.on_error:
-                self.on_error(str(e))
 
 
 def denoise(x, strength=1.5, floor=0.2):

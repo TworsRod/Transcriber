@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
   const errors = []; p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await p.goto("http://127.0.0.1:8765/?t=demo"); await p.waitForSelector("#go");
   await p.waitForTimeout(500);
-  await p.goto("http://127.0.0.1:8765/#/settings"); await p.waitForSelector("#bench");
+  await p.goto("http://127.0.0.1:8765/#/settings"); await p.waitForSelector("#lv-adv"); await p.click("#lv-adv"); await p.waitForSelector("#bench");
   console.log("gpu line:", await p.textContent("#gpu-sum"));
   await p.click("#bench"); await p.waitForFunction(() => !document.querySelector("#share-out").hidden, null, { timeout: 60000 });
   const bench = await p.inputValue("#share-out"); console.log(bench);

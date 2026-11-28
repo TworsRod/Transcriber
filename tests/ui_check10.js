@@ -13,7 +13,7 @@ const { chromium } = require("playwright");
   await p.click('[data-t="slides"]'); await p.waitForSelector(".slide img");
   await p.waitForTimeout(1200); console.log("slides:", await p.$$eval(".slide", (s) => s.length), "loaded:", await p.$$eval(".slide img", (i) => i.every((x) => x.naturalWidth > 0)));
   await p.screenshot({ path: "/tmp/shots/72-slides.png" });
-  await p.goto("http://127.0.0.1:8765/#/settings"); await p.waitForSelector("#tray");
+  await p.goto("http://127.0.0.1:8765/#/settings"); await p.waitForSelector("#lv-adv"); await p.click("#lv-adv"); await p.waitForSelector("#tray");
   console.log("tray option:", await p.isChecked("#tray"), "chapters option:", await p.isChecked("#auto_chapters"));
   console.log("errors:", JSON.stringify(errors)); await b.close();
 })().catch((e) => { console.error("FAILED", e); process.exit(1); });

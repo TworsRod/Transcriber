@@ -50,10 +50,6 @@ def install():
         _installed = True
 
 
-def note(msg):
-    _LINES.append(f"{time.strftime('%H:%M:%S')} {msg}")
-
-
 def scrub(text, extra=()):
     """Remove anything that could identify the person or their computer."""
     for word in {getpass.getuser(), socket.gethostname(), Path.home().name, *extra}:

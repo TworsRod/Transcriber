@@ -203,10 +203,10 @@ def test_history_ics_and_flags(tmp_path, monkeypatch):
     assert "DTSTART;VALUE=DATE:20261205" in ics and "DTEND;VALUE=DATE:20261206" in ics and "ch 7\\, part" in ics
     monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0, **kw: 'Sure: [{"title": "Essay", "date": "2026-12-01"}, {"title": "bad", "date": "soon"}]')
     assert llm.deadlines("x", "2026-11-28", "m") == [("Essay", "2026-12-01")]
-    from lt import web
+    from lt import state
     s.meta["flags"] = [20.0]
     s.add_segment(0, 3, "intro", "M"); s.add_segment(10, 18, "this will be tested", "M"); s.add_segment(60, 70, "later", "M")
-    assert web.flagged_lines(s) == ["this will be tested"]
+    assert state.flagged_lines(s) == ["this will be tested"]
 
 
 def test_noise_corrections_and_polish(tmp_path, monkeypatch):
