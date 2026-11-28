@@ -48,3 +48,4 @@ def wipe(root=None):
     for d in list(root.iterdir()) if root.exists() else []:
         if d.name in ("projects", ".pending_delete") or (d / "meta.json").exists():
             trash.delete_forever(d)
+    (root / ".index.db").unlink(missing_ok=True)  # the search index holds transcript words, so it goes too

@@ -530,3 +530,19 @@ def test_selfcheck_fixes_once_a_day(tmp_path, monkeypatch):
     assert selfcheck.run(st, now=1_000_100) == []  # already checked today
     monkeypatch.setattr(repair, "broken", lambda: [])
     assert selfcheck.run(st, now=1_000_000 + 2 * 86400) == []
+
+
+def test_search_index_follows_the_files(tmp_path):
+    from lt import index, store
+    s = store.Session.create("ACC", "Leases", root=tmp_path)
+    s.add_segment(0, 3, "The lessee records a right-of-use asset.", "Mic"); s.add_segment(4, 8, "Depreciation is straight line.", "Mic"); s.save()
+    assert [(r[0] == s.folder.name, r[1]) for r in index.search("lessee asset", tmp_path)] == [(True, 0)]
+    assert [r[1] for r in index.search("deprec", tmp_path)] == [1]  # words match by their start
+    s.segments[1]["text"] = "Amortisation is straight line."; s.save()  # an edit is picked up
+    assert index.search("deprec", tmp_path) == [] and len(index.search("amortisation", tmp_path)) == 1
+    (tmp_path / ".index.db").write_bytes(b"not a database")  # damage: it is rebuilt, or the caller falls back
+    res = index.search("lessee", tmp_path)
+    assert res is None or len(res) == 1
+    assert len(index.search("lessee", tmp_path)) == 1  # second try works on the rebuilt file
+    import shutil; shutil.rmtree(s.folder)
+    assert index.search("lessee", tmp_path) == []  # a deleted note leaves no words behind

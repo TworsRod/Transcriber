@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
-from . import backup, config, exporters, extras, factcheck, llm, maintenance, projects, store, trash
+from . import backup, config, exporters, extras, factcheck, index, llm, maintenance, projects, store, trash
 from .state import whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
 
 
@@ -187,11 +187,7 @@ class Handler(BaseHTTPRequestHandler):
                                "recording": a.rec.folder.name if a.rec else None})
         if parts == ["search"] and m == "GET":
             text = (q.get("q") or "").strip()
-            hits = store.search(text, store.list_sessions(), limit=40) if len(text) >= 2 else []
-            return self._json({"hits": [{"id": x.folder.name, "title": x.meta.get("title") or "",
-                                         "module": x.meta.get("module") or "", "created": x.meta.get("created"),
-                                         "t0": x.segments[i]["t0"] if x.timed else None, "text": snip[:200]}
-                                        for x, i, snip in hits]})
+            return self._json({"hits": self._search(text) if len(text) >= 2 else []})
         if parts == ["settings"] and m == "POST":
             body = self._body_json()
             allowed = set(config.DEFAULT_SETTINGS) | {"auto_notes"}
@@ -723,6 +719,28 @@ class Handler(BaseHTTPRequestHandler):
         a.hub.publish("sessions")
         return self._json({"id": sess.folder.name, "job": job["id"]})
 
+    def _search(self, text):
+        """Fast path: the SQLite index. If it can't be used, the old scan of every transcript still works."""
+        rows = index.search(text)
+        if rows is None:
+            return [{"id": x.folder.name, "title": x.meta.get("title") or "", "module": x.meta.get("module") or "",
+                     "created": x.meta.get("created"), "t0": x.segments[i]["t0"] if x.timed else None, "text": snip[:200]}
+                    for x, i, snip in store.search(text, store.list_sessions(), limit=40)]
+        metas = {m["id"]: m for m in store.list_metas()}
+        rows = [r for r in rows if r[0] in metas]
+        rows.sort(key=lambda r: (metas[r[0]].get("created", ""), -r[1]), reverse=True)
+        out = []
+        for sid, i, snip in rows[:40]:
+            m = metas[sid]
+            t0 = None
+            if not m.get("timeless"):
+                try:
+                    t0 = json.loads((config.DATA_DIR / sid / "segments.json").read_text(encoding="utf-8"))[i]["t0"]
+                except (OSError, ValueError, IndexError, KeyError):
+                    pass
+            out.append({"id": sid, "title": m.get("title") or "", "module": m.get("module") or "", "created": m.get("created"), "t0": t0, "text": snip[:200]})
+        return out
+
     def _import_url(self, url):
         from . import engine as eng, youtube
         from .importer import import_file
@@ -823,6 +841,13 @@ def make_server(port=0):
         state.recovered = store.recover_interrupted()
     except Exception:
         traceback.print_exc()
+    def warm_index():
+        try:
+            with index._lock:
+                index.sync()
+        except Exception:
+            pass  # only a speed-up: searching falls back to the slow way
+    threading.Thread(target=warm_index, daemon=True).start()
     handler = type("BoundHandler", (Handler,), {"app": state})
     httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
