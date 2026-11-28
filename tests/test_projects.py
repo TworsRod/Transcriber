@@ -55,10 +55,10 @@ def test_project_flow(tmp_path):
 
 
 def test_ai_terms_and_notes_terms(monkeypatch):
-    monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0: "IFRS 16, Right-of-use asset,\n- ROU, x, SFRS(I)")
+    monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0, **kw: "IFRS 16, Right-of-use asset,\n- ROU, x, SFRS(I)")
     assert llm.suggest_terms("some text", "m") == ["IFRS 16", "Right-of-use asset", "ROU", "SFRS(I)"]
     seen = []
-    monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0: seen.append(p) or "ok")
+    monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0, **kw: seen.append(p) or "ok")
     llm.make_notes("hello world", "m", terms=["IFRS 16", "ROU"])
     assert "IFRS 16, ROU" in seen[0]
     llm.make_notes("hello world", "m")

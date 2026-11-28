@@ -1,0 +1,554 @@
+/* Live Transcriber: the window. Plain JavaScript, no downloads, works offline. */
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const view = $("#view");
+const S = {
+  state: null, sessions: [], recordingId: null, started: 0, status: "", jobs: {},
+  hits: null, query: "", N: null, typed: {}, target: {},
+};
+
+/* ---------- helpers */
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtTime = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : String(m).padStart(2, "0")) + ":" + String(x).padStart(2, "0"); };
+const fmtLen = (s) => { s = Math.round(s || 0); if (s < 60) return s ? s + " sec" : ""; const m = Math.round(s / 60); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60 ? (m % 60) + " min" : ""); };
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+function when(iso, long) {
+  const d = new Date(iso), now = new Date();
+  const days = Math.round((dayStart(now) - dayStart(d)) / 864e5);
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString([], { day: "numeric", month: "short", year: days > 300 ? "numeric" : undefined });
+  return long || days < 2 ? `${day}, ${t}` : day;
+}
+function groupOf(iso) {
+  const days = Math.round((dayStart(new Date()) - dayStart(new Date(iso))) / 864e5);
+  if (days <= 0) return "Today"; if (days === 1) return "Yesterday"; if (days < 7) return "This week";
+  return new Date(iso).toLocaleDateString([], { month: "long", year: "numeric" });
+}
+const noteTitle = (m) => m.title || (m.module ? `${m.module}, ${when(m.created)}` : `Note, ${when(m.created)}`);
+
+async function api(path, opts = {}) {
+  const o = { method: opts.body !== undefined || opts.raw ? "POST" : "GET", ...opts };
+  if (opts.raw) o.body = opts.body;  // a file, sent as it is
+  else if (opts.body !== undefined) { o.body = JSON.stringify(opts.body); o.headers = { "Content-Type": "application/json" }; }
+  let r;
+  try { r = await fetch(path, o); } catch (e) { throw new Error("Lost touch with the app. Close this window and open Live Transcriber again."); }
+  let j = {};
+  try { j = await r.json(); } catch (e) { /* downloads and empty replies */ }
+  if (!r.ok) throw new Error(j.error || `Something went wrong (${r.status}).`);
+  return j;
+}
+function toast(text, level = "info", ms = 6000) {
+  const el = document.createElement("div");
+  el.className = "toast " + level; el.textContent = text;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), ms);
+}
+const fail = (e) => toast(e.message || String(e), "error", 9000);
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+function md(src) {
+  const lines = esc(src || "").split("\n");
+  const inline = (t) => t.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<em>$2</em>");
+  let out = "", stack = [], para = [];
+  const flushPara = () => { if (para.length) { out += `<p>${inline(para.join(" "))}</p>`; para = []; } };
+  const closeTo = (n) => { while (stack.length > n) out += `</${stack.pop().tag}>`; };
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, "");
+    let m;
+    if (!line.trim()) { flushPara(); closeTo(0); continue; }
+    if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { flushPara(); closeTo(0); out += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; continue; }
+    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { flushPara(); closeTo(0); out += "<hr>"; continue; }
+    if ((m = line.match(/^(\s*)([-*•]|\d+[.)])\s+(.*)$/))) {
+      flushPara();
+      const depth = Math.min(Math.floor(m[1].length / 2), 3) + 1, tag = /\d/.test(m[2]) ? "ol" : "ul";
+      closeTo(depth);
+      while (stack.length < depth) { out += `<${tag}>`; stack.push({ tag }); }
+      out += `<li>${inline(m[3])}</li>`; continue;
+    }
+    closeTo(0); para.push(line.trim());
+  }
+  flushPara(); closeTo(0);
+  return out;
+}
+
+/* ---------- events from the app */
+let es;
+function connect() {
+  es = new EventSource("/api/events");
+  es.onopen = () => { loadState().then(() => { loadSessions(); route(true); }); };
+  es.onmessage = (e) => on(JSON.parse(e.data));
+}
+function on(m) {
+  const N = S.N;
+  switch (m.type) {
+    case "status": S.status = m.text; paintLivebar(); break;
+    case "recording":
+      if (m.state === "on") { S.recordingId = m.id; S.started = m.started; S.status = "Listening..."; loadSessions(); paintPill(); if (N && N.id === m.id) { N.data.live = true; paintAll(); } }
+      else if (m.state === "stopping") { S.status = "Saving..."; paintLivebar(); }
+      else if (m.state === "off") { S.recordingId = null; S.target = {}; S.typed = {}; paintPill(); loadSessions(); if (N && N.id === m.id) { N.data.live = false; reloadNote().then(paintAll); } }
+      else if (m.state === "error") { S.recordingId = null; S.starting = false; paintPill(); fail(new Error(m.text)); if (location.hash.startsWith("#/n/")) location.hash = "#/"; else route(true); }
+      break;
+    case "partial": setTarget(m.source, m.text); break;
+    case "segment":
+      if (N && N.data.live) { N.data.segments.splice(m.index, 0, m.segment); delete S.target[m.segment.source]; delete S.typed[m.segment.source]; paintTranscript(); }
+      break;
+    case "live_notes": if (N && N.id === m.id) { N.data.live_notes = m.text; paintNotes(); } break;
+    case "notes_start": if (N && N.id === m.id) { N.data.notes = ""; N.streaming = true; N.tab = "notes"; paintAll(); } break;
+    case "notes_delta": if (N && N.id === m.id) { N.data.notes += m.text; N.streaming = true; schedulePaintNotes(); } break;
+    case "job": onJob(m); break;
+    case "sessions": loadSessions(); break;
+    case "toast": toast(m.text, m.level === "error" ? "error" : "info"); break;
+  }
+}
+function onJob(j) {
+  S.jobs[j.id] = j;
+  const N = S.N;
+  if (N && j.session === N.id) {
+    if (j.kind === "import" && !j.done) debouncedReload();
+    paintJobs();
+  }
+  if (j.done) {
+    if (j.error) fail(new Error(j.error));
+    if (j.kind === "update" && !j.error) toast(j.result === "updated" ? "Updated. Close this window and open Live Transcriber again to use the new version." : "You already have the latest version.", "info", 12000);
+    if (N && j.session === N.id) { N.streaming = false; reloadNote().then(paintAll); }
+    if (j.kind === "terms") { if (location.hash === "#/modules") route(true); }
+    setTimeout(() => { delete S.jobs[j.id]; paintJobs(); }, 600);
+  }
+}
+const debouncedReload = debounce(() => reloadNote().then(() => { paintTranscript(); paintBar(); }), 1500);
+
+/* ---------- loading */
+async function loadState() { S.state = await api("/api/state"); S.recordingId = S.state.recording; S.started = S.state.started || 0; paintBanner(); paintPill(); }
+async function loadSessions() {
+  try { const r = await api("/api/sessions"); S.sessions = r.sessions; S.recordingId = r.recording; paintRail(); paintPill(); } catch (e) { /* the rail just stays as it was */ }
+}
+async function reloadNote() {
+  if (!S.N) return;
+  const keep = S.N;
+  try { const d = await api("/api/session/" + encodeURIComponent(keep.id)); if (S.N === keep) keep.data = d; } catch (e) { /* ignore */ }
+}
+
+/* ---------- rail, banner, recording pill */
+function paintRail() {
+  const list = $("#note-list");
+  const cur = (location.hash.match(/^#\/n\/([^/]+)/) || [])[1];
+  if (S.hits) {
+    list.innerHTML = S.hits.length ? S.hits.map((h) => `<a class="note-item" href="#/n/${encodeURIComponent(h.id)}"><span class="t">${esc(h.title || h.module || "Note")}</span><span class="m">${h.created ? esc(when(h.created)) : ""}</span><span class="hit-text">${esc(h.text)}</span></a>`).join("")
+      : `<p class="empty-list">Nothing matches "${esc(S.query)}".</p>`;
+    return;
+  }
+  const q = S.query.toLowerCase();
+  const items = S.sessions.filter((m) => !q || `${m.title} ${m.module} ${m.preview}`.toLowerCase().includes(q));
+  if (!items.length) { list.innerHTML = `<p class="empty-list">${q ? "No notes match that." : "Your notes will show up here."}</p>`; return; }
+  let html = "", last = "";
+  for (const m of items) {
+    const g = groupOf(m.created);
+    if (g !== last) { html += `<div class="group-title">${esc(g)}</div>`; last = g; }
+    const live = m.id === S.recordingId;
+    const meta = live ? `<span class="live">Recording now</span>` : esc([when(m.created).replace(/^(Today|Yesterday), /, ""), fmtLen(m.duration), m.module].filter(Boolean).join(" · "));
+    html += `<a class="note-item" href="#/n/${encodeURIComponent(m.id)}" ${m.id === cur ? 'aria-current="page"' : ""}><span class="t">${esc(noteTitle(m))}</span><span class="m">${meta}</span></a>`;
+  }
+  list.innerHTML = html;
+}
+function paintBanner() {
+  const u = S.state && S.state.update;
+  $("#banner").innerHTML = u ? `<div class="banner"><span>Version ${esc(u)} is ready.</span><button class="btn btn-primary" id="upd" type="button">Update now</button></div>` : "";
+  const b = $("#upd"); if (b) b.onclick = applyUpdate;
+}
+function paintPill() {
+  const el = $("#rec-pill"), id = S.recordingId;
+  const here = location.hash === "#/n/" + id;
+  if (!id || here) { el.hidden = true; el.innerHTML = ""; return; }
+  el.hidden = false;
+  el.innerHTML = `<a class="rec-link" href="#/n/${encodeURIComponent(id)}"><span class="dot pulse"></span>Recording, back to note</a>`;
+}
+async function applyUpdate() {
+  try { await api("/api/update/apply", { body: {} }); toast("Updating..."); } catch (e) { fail(e); }
+}
+
+/* ---------- router */
+window.addEventListener("hashchange", () => { document.body.classList.remove("nav-open"); route(); });
+function route(force) {
+  const h = location.hash || "#/";
+  let m;
+  S.N = h.startsWith("#/n/") ? S.N : null;
+  document.querySelectorAll(".rail-foot a").forEach((a) => a.toggleAttribute("aria-current", a.getAttribute("href") === h.split("?")[0]));
+  if ((m = h.match(/^#\/n\/([^/]+)/))) return openNote(decodeURIComponent(m[1]), force);
+  if (h === "#/settings") return settingsView();
+  if (h === "#/modules") return modulesView();
+  if (h === "#/ask") return askView();
+  homeView();
+  paintRail(); paintPill();
+}
+
+/* ---------- home */
+function homeView() {
+  const st = S.state || { settings: {} };
+  const s = st.settings;
+  const rec = !!S.recordingId;
+  view.innerHTML = `<div class="page"><section class="hero">
+    <h1>Record a lecture or meeting.</h1>
+    <p>It types out what it hears and writes your notes when you stop. Everything stays on this computer.</p>
+    ${rec ? `<a class="btn btn-primary" href="#/n/${encodeURIComponent(S.recordingId)}">Go to the recording</a>` : `
+    <button class="rec-big" id="go" type="button"><span class="disc"></span><span id="go-label">Start recording</span></button>
+    <p class="source-line" id="src-line"></p>
+    <div class="source-panel" id="src-panel" hidden>
+      <label class="check"><input type="checkbox" id="use-mic"><span>Microphone<small>For lectures and seminars in the room.</small></span></label>
+      <label class="check"><input type="checkbox" id="use-comp"><span>Computer audio<small>For Zoom, Teams and videos. <span id="comp-note"></span></small></span></label>
+      <div class="field"><label for="module">Module (optional)</label><input id="module" type="text" list="modules-list" placeholder="e.g. ACC201" autocomplete="off"><datalist id="modules-list">${(st.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
+      <span class="hint">Filing it under a module lets the app use that module's slides to spell things right.</span></div>
+    </div>`}
+    <p class="add-file">Already have a recording? <label class="btn-text" style="cursor:pointer">Add a recording<input type="file" id="f-audio" hidden accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov,.mkv,.webm"></label>
+      or <label class="btn-text" style="cursor:pointer">add a transcript<input type="file" id="f-text" hidden accept=".txt,.md,.docx,.pdf"></label></p>
+  </section></div>`;
+  if (rec) return;
+  const mic = $("#use-mic"), comp = $("#use-comp"), mod = $("#module");
+  mic.checked = s.use_mic !== false; comp.checked = !!s.use_computer; mod.value = s.module || "";
+  const line = () => {
+    const parts = [mic.checked && "your microphone", comp.checked && "computer audio"].filter(Boolean);
+    $("#src-line").innerHTML = `Will listen to ${parts.length ? parts.join(" and ") : "nothing yet"}${mod.value ? ` for ${esc(mod.value)}` : ""}. <button class="btn-text" id="chg" type="button" aria-expanded="${!$("#src-panel").hidden}">Change</button>`;
+    $("#chg").onclick = () => { const p = $("#src-panel"); p.hidden = !p.hidden; line(); };
+  };
+  [mic, comp, mod].forEach((el) => el.addEventListener("input", line)); line();
+  api("/api/devices").then((d) => {
+    if (!d.computer.length) { $("#comp-note").textContent = S.state.platform === "darwin" ? "Needs BlackHole on a Mac. See Settings, Help." : "None found."; if (!d.computer.length) { comp.checked = false; comp.disabled = true; line(); } }
+    if (!d.mics.length) { mic.disabled = true; mic.checked = false; if (d.computer.length) comp.checked = true; line(); }
+  }).catch(fail);
+  $("#go").onclick = async () => {
+    const b = $("#go"); b.disabled = true; $("#go-label").textContent = "Getting ready...";
+    try {
+      const r = await api("/api/record/start", { body: { mic: mic.checked, computer: comp.checked, module: mod.value.trim() } });
+      S.recordingId = r.id; S.status = S.status || "Getting ready..."; location.hash = "#/n/" + encodeURIComponent(r.id);
+    } catch (e) { fail(e); b.disabled = false; $("#go-label").textContent = "Start recording"; }
+  };
+  $("#f-audio").onchange = (e) => addFile(e.target.files[0], "audio");
+  $("#f-text").onchange = (e) => addFile(e.target.files[0], "text");
+}
+async function addFile(file, kind) {
+  if (!file) return;
+  toast(`Adding ${file.name}...`);
+  try {
+    const r = await api(`/api/import?kind=${kind}&name=${encodeURIComponent(file.name)}&module=${encodeURIComponent((S.state.settings.module || ""))}`, { raw: true, method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+    location.hash = "#/n/" + encodeURIComponent(r.id);
+  } catch (e) { fail(e); }
+}
+
+/* ---------- a note */
+async function openNote(id, force) {
+  if (S.N && S.N.id === id && !force) { paintRail(); paintPill(); return; }
+  let d;
+  try { d = await api("/api/session/" + encodeURIComponent(id)); } catch (e) { fail(e); location.hash = "#/"; return; }
+  const live = d.live;
+  S.N = { id, data: d, tab: live ? "transcript" : (d.notes.trim() || d.writing_notes ? "notes" : "transcript"), editing: false, panel: null, menu: null, streaming: d.writing_notes, answer: null, trTab: null, trText: "" };
+  const t = d.meta;
+  view.innerHTML = `<div class="page" id="note-page">
+    <div id="livebar"></div>
+    <header class="note-head">
+      <label class="sr" for="title">Title</label>
+      <input class="title-input" id="title" type="text" placeholder="${esc(noteTitle(t))}" value="${esc(t.title || "")}" autocomplete="off">
+      <div class="note-meta"><span>${esc(when(t.created, true))}</span><span id="dur"></span>
+        <label class="sr" for="mod">Module</label><input id="mod" type="text" list="mods2" placeholder="Add a module" value="${esc(t.module || "")}" autocomplete="off"><datalist id="mods2">${(S.state.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist></div>
+    </header>
+    <div class="note-bar"><div class="tabs" role="tablist" id="tabs"></div><div class="actions" id="actions"></div></div>
+    <div id="jobs"></div><div id="panel"></div>
+    <div id="body"></div>
+    <div class="ask-dock" id="ask-dock"></div>
+  </div><div id="player"></div>`;
+  $("#title").onchange = (e) => saveMeta({ title: e.target.value });
+  $("#mod").onchange = async (e) => { await saveMeta({ module: e.target.value }); if (S.N && S.N.data.live) api("/api/record/module", { body: { module: e.target.value } }).catch(() => {}); };
+  paintAll(); paintRail(); paintPill();
+}
+async function saveMeta(b) {
+  try { await api(`/api/session/${encodeURIComponent(S.N.id)}/meta`, { body: b }); Object.assign(S.N.data.meta, b); loadSessions(); } catch (e) { fail(e); }
+}
+function paintAll() {
+  if (!S.N) return;
+  paintLivebar(); paintTabs(); paintActions(); paintJobs(); paintPanel(); paintBody(); paintDock(); paintPlayer(); paintPill();
+  const d = S.N.data; const dur = $("#dur"); if (dur) dur.textContent = fmtLen(d.meta.duration);
+}
+function paintBody() { const N = S.N; if (!N) return; $("#body").innerHTML = `<div id="tab-body" role="tabpanel"></div>`; if (N.tab === "transcript") paintTranscript(); else paintNotes(); }
+function paintLivebar() {
+  const N = S.N, el = $("#livebar"); if (!el) return;
+  if (!N || !N.data.live) { el.innerHTML = ""; return; }
+  const starting = !S.started;
+  el.innerHTML = `<div class="livebar"><span class="dot pulse"></span><span class="timer" id="timer">${starting ? "" : fmtTime(Date.now() / 1000 - S.started)}</span><span class="status" id="status">${esc(S.status || "")}</span><button class="btn btn-primary" id="stop" type="button">Stop</button></div>`;
+  $("#stop").onclick = async () => { $("#stop").disabled = true; try { await api("/api/record/stop", { body: {} }); } catch (e) { fail(e); $("#stop").disabled = false; } };
+}
+setInterval(() => { const t = $("#timer"); if (t && S.started) t.textContent = fmtTime(Date.now() / 1000 - S.started); }, 1000);
+
+function paintTabs() {
+  const N = S.N, d = N.data;
+  const tabs = [["notes", "Notes"], ["transcript", "Transcript"], ...d.translations.map((t) => ["tr:" + t.id, t.language])];
+  $("#tabs").innerHTML = tabs.map(([id, label]) => `<button class="tab" role="tab" type="button" data-t="${esc(id)}" aria-selected="${N.tab === id}">${esc(label)}</button>`).join("");
+  document.querySelectorAll("#tabs .tab").forEach((b) => b.onclick = () => selectTab(b.dataset.t));
+}
+async function selectTab(t) {
+  const N = S.N; N.tab = t; N.editing = false;
+  if (t.startsWith("tr:")) { try { N.trText = (await api(`/api/session/${encodeURIComponent(N.id)}/translation/${t.slice(3)}`)).text; } catch (e) { fail(e); } }
+  paintTabs(); paintActions(); paintBody();
+}
+function paintActions() {
+  const N = S.N, d = N.data, el = $("#actions");
+  const hasText = d.segments.length > 0, live = d.live;
+  let h = "";
+  if (!live && hasText) h += `<button class="btn ${d.notes.trim() ? "" : "btn-primary"}" id="mk" type="button" ${N.streaming ? "disabled" : ""}>${d.notes.trim() ? "Rewrite notes" : "Write notes"}</button>`;
+  if (N.tab === "notes" && d.notes.trim() && !live) h += `<button class="btn" id="edit" type="button">${N.editing ? "Done" : "Edit"}</button>`;
+  if (!live && hasText) h += `<button class="btn" id="share" type="button" aria-haspopup="true" aria-expanded="${N.menu === "share"}">Share</button>`;
+  if (!live) h += `<button class="btn" id="more" type="button" aria-haspopup="true" aria-expanded="${N.menu === "more"}">More</button>`;
+  h += menuHtml();
+  el.innerHTML = h;
+  if ($("#mk")) $("#mk").onclick = () => api(`/api/session/${encodeURIComponent(N.id)}/make-notes`, { body: {} }).catch(fail);
+  if ($("#edit")) $("#edit").onclick = toggleEdit;
+  if ($("#share")) $("#share").onclick = (e) => { e.stopPropagation(); N.menu = N.menu === "share" ? null : "share"; paintActions(); };
+  if ($("#more")) $("#more").onclick = (e) => { e.stopPropagation(); N.menu = N.menu === "more" ? null : "more"; paintActions(); };
+  bindMenu();
+}
+function menuHtml() {
+  const N = S.N, d = N.data; if (!N.menu) return "";
+  const id = encodeURIComponent(N.id);
+  if (N.menu === "share") return `<div class="menu" role="menu" id="menu">
+    <a role="menuitem" data-ex="docx" href="#">Word document</a><a role="menuitem" data-ex="pdf" href="#">PDF</a><a role="menuitem" data-ex="md" href="#">Markdown (for Notion)</a>
+    <hr><button role="menuitem" id="copy" type="button">Copy notes</button>
+    <hr><label class="check" style="padding:6px 10px"><input type="checkbox" id="inc" ${N.noTranscript ? "" : "checked"}><span>Include the transcript</span></label></div>`;
+  return `<div class="menu" role="menu" id="menu">
+    <button role="menuitem" data-p="translate" type="button">Translate</button>
+    ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
+    <hr><button role="menuitem" class="danger" data-p="delete" type="button">Delete note</button></div>`;
+}
+function bindMenu() {
+  const N = S.N;
+  document.querySelectorAll("#menu [data-ex]").forEach((a) => a.onclick = (e) => {
+    e.preventDefault(); const inc = $("#inc").checked; N.noTranscript = !inc;
+    location.href = `/api/session/${encodeURIComponent(N.id)}/export?fmt=${a.dataset.ex}&transcript=${inc ? 1 : 0}`; N.menu = null; setTimeout(paintActions, 50);
+  });
+  const c = $("#copy"); if (c) c.onclick = async () => { try { await navigator.clipboard.writeText(N.data.notes || N.data.segments.map((g) => g.text).join("\n")); toast("Copied."); } catch (e) { toast("Couldn't copy. Select the text and copy it instead.", "error"); } N.menu = null; paintActions(); };
+  document.querySelectorAll("#menu [data-p]").forEach((b) => b.onclick = () => { N.panel = b.dataset.p; N.menu = null; paintActions(); paintPanel(); });
+}
+document.addEventListener("click", (e) => { if (S.N && S.N.menu && !e.target.closest(".actions")) { S.N.menu = null; paintActions(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.N && (S.N.menu || S.N.panel)) { S.N.menu = null; S.N.panel = null; paintActions(); paintPanel(); } });
+
+function paintPanel() {
+  const N = S.N, el = $("#panel"); if (!el) return;
+  if (!N.panel) { el.innerHTML = ""; return; }
+  const d = N.data;
+  if (N.panel === "translate") {
+    const langs = S.state.translate_languages;
+    el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="lang">Translate into</label><select id="lang">${langs.map((l) => `<option>${esc(l)}</option>`).join("")}</select></div>
+      <button class="btn btn-primary" id="do" type="button">Translate</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
+      <span class="hint">${d.notes.trim() ? "Translates your notes." : "Translates the transcript, since there are no notes yet."} Needs the AI helper (Ollama) running.</span></div>`;
+    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/translate`, { body: { language: $("#lang").value } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+  } else if (N.panel === "speakers") {
+    el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="cnt">How many people spoke? (optional)</label><input id="cnt" type="text" inputmode="numeric" style="width:8rem" placeholder="Not sure"></div>
+      <button class="btn btn-primary" id="do" type="button">Label speakers</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
+      <span class="hint">It listens to the saved audio and tags each line Speaker 1, Speaker 2 and so on. The first time it downloads about 35 MB. Giving the number makes it more accurate.</span></div>`;
+    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/speakers`, { body: { count: $("#cnt").value.trim() } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+  } else if (N.panel === "delete") {
+    el.innerHTML = `<div class="section"><p><strong>Delete this note?</strong> It goes to the ${S.state.platform === "darwin" ? "Trash" : "Recycle Bin"}, so you can get it back from there.</p>
+      <div class="row"><button class="btn btn-danger" id="do" type="button">Delete note</button><button class="btn-text quiet" id="no" type="button">Keep it</button></div></div>`;
+    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/delete`, { body: {} }); toast("Note deleted."); location.hash = "#/"; loadSessions(); } catch (e) { fail(e); } };
+  }
+  const no = $("#no"); if (no) no.onclick = () => { N.panel = null; paintPanel(); };
+  const first = el.querySelector("select,input,button"); if (first) first.focus();
+}
+function paintJobs() {
+  const N = S.N, el = $("#jobs"); if (!el || !N) return;
+  const mine = Object.values(S.jobs).filter((j) => j.session === N.id && !j.done);
+  const label = { notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing" };
+  el.innerHTML = mine.map((j) => `<p class="writing"><span class="dot pulse"></span>${esc(j.message && j.message !== "Starting..." ? j.message : (label[j.kind] || "Working") + "...")}</p>`).join("");
+}
+
+/* notes / transcript bodies */
+let notesRaf = 0;
+function schedulePaintNotes() { if (!notesRaf) notesRaf = requestAnimationFrame(() => { notesRaf = 0; paintNotes(); }); }
+function paintNotes() {
+  const N = S.N, el = $("#tab-body"); if (!el || !N) return;
+  const d = N.data;
+  if (N.tab.startsWith("tr:")) { el.innerHTML = `<div class="notes">${md(N.trText)}</div>`; return; }
+  if (N.tab !== "notes") return;
+  if (N.editing) {
+    el.innerHTML = `<label class="sr" for="ed">Edit notes</label><textarea class="notes-editor" id="ed">${esc(d.notes)}</textarea><p class="hint">Changes save automatically.</p>`;
+    const ed = $("#ed"); ed.focus(); ed.oninput = debounce(() => { d.notes = ed.value; api(`/api/session/${encodeURIComponent(N.id)}/notes`, { body: { text: ed.value } }).catch(fail); }, 700);
+    return;
+  }
+  const live = d.live_notes && d.live_notes.trim();
+  if (d.notes.trim() || N.streaming) { el.innerHTML = `<div class="notes ${N.streaming ? "caret" : ""}">${md(d.notes)}</div>`; return; }
+  if (d.live) { el.innerHTML = live ? `<div class="notes">${md(d.live_notes)}</div>` : `<div class="empty"><h3>Notes will appear when you stop.</h3><p>Keep an eye on the Transcript tab to see what it hears.</p></div>`; return; }
+  if (!d.segments.length) { el.innerHTML = `<div class="empty"><h3>Nothing was heard.</h3><p>Check that the right microphone or computer audio was on, then try again.</p></div>`; return; }
+  el.innerHTML = `<div class="empty"><h3>No notes yet.</h3><p>Press Write notes to turn the transcript into a summary, key points and definitions. This uses the AI helper (Ollama) on your computer.</p></div>`;
+}
+function toggleEdit() { const N = S.N; N.editing = !N.editing; paintActions(); paintNotes(); }
+
+function lineHtml(g, i, d) {
+  const who = (d.meta.timeless ? "" : "") + (g.speaker || (multiSource(d) ? srcName(g.source) : ""));
+  const time = d.meta.timeless ? "" : `<button class="time" type="button" data-i="${i}" ${d.has_audio ? `aria-label="Play from ${fmtTime(g.t0)}"` : "tabindex=\"-1\""}>${fmtTime(g.t0)}</button>`;
+  return `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div>${who ? `<span class="who">${esc(who)}</span>` : ""}${esc(g.text)}</div></div>`;
+}
+const srcName = (l) => /\(computer audio\)$/.test(l) ? "Computer audio" : "Microphone";
+const multiSource = (d) => new Set(d.segments.map((g) => g.source)).size > 1;
+function paintTranscript() {
+  const N = S.N, el = $("#tab-body"); if (!el || !N || N.tab !== "transcript") return;
+  const d = N.data;
+  const near = view.parentElement.scrollHeight - view.parentElement.scrollTop - view.parentElement.clientHeight < 160;
+  let h = "";
+  if (d.speakers.length) h += `<div class="speaker-edit">${d.speakers.map((s) => `<span><label class="sr" for="sp-${esc(s)}">Rename ${esc(s)}</label><input id="sp-${esc(s)}" data-old="${esc(s)}" value="${esc(s)}"></span>`).join("")}<span class="hint">Rename a speaker, then press Enter.</span></div>`;
+  h += `<div class="transcript ${d.has_audio ? "has-audio" : ""}" id="tr">${d.segments.map((g, i) => lineHtml(g, i, d)).join("")}`;
+  if (d.live) h += `<div id="interim"></div>`;
+  h += `</div>`;
+  if (!d.segments.length) h = d.live ? `<p class="live-hint" id="hint">Waiting for speech... words will appear here as they're spoken.</p><div id="interim"></div>` : `<div class="empty"><h3>No transcript.</h3></div>`;
+  el.innerHTML = h;
+  document.querySelectorAll(".speaker-edit input").forEach((i) => i.onchange = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/rename-speaker`, { body: { old: i.dataset.old, new: i.value } }); await reloadNote(); paintTranscript(); } catch (e) { fail(e); } });
+  document.querySelectorAll(".line .time").forEach((b) => b.onclick = () => playFrom(d.segments[+b.dataset.i].t0));
+  paintInterim();
+  if (d.live && near) view.parentElement.scrollTo({ top: view.parentElement.scrollHeight });
+}
+/* the words being typed */
+function setTarget(label, text) {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length) S.target[label] = words; else { delete S.target[label]; delete S.typed[label]; }
+  paintInterim();
+}
+setInterval(() => {
+  let changed = false;
+  for (const [label, tgt] of Object.entries(S.target)) {
+    const shown = S.typed[label] || [];
+    let keep = 0; while (keep < shown.length && keep < tgt.length && shown[keep] === tgt[keep]) keep++;
+    const next = shown.slice(0, keep);
+    if (next.length < tgt.length) { const backlog = tgt.length - next.length; next.push(...tgt.slice(next.length, next.length + 1 + Math.floor(backlog / 5))); }
+    if (next.join(" ") !== shown.join(" ")) { S.typed[label] = next; changed = true; }
+  }
+  if (changed) paintInterim();
+}, 70);
+function paintInterim() {
+  const el = $("#interim"), N = S.N; if (!el || !N) return;
+  const multi = Object.keys(S.typed).length > 1 || multiSource(N.data);
+  el.innerHTML = Object.entries(S.typed).filter(([, w]) => w.length).map(([label, w]) => `<div class="line timeless interim"><div>${multi ? `<span class="who">${esc(srcName(label))}</span>` : ""}${esc(w.join(" "))}</div></div>`).join("");
+  const hint = $("#hint"); if (hint && el.innerHTML) hint.remove();
+  const sc = view.parentElement; if (el.innerHTML && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200) sc.scrollTo({ top: sc.scrollHeight });
+}
+
+/* audio */
+function paintPlayer() {
+  const N = S.N, el = $("#player"); if (!el) return;
+  el.innerHTML = N.data.has_audio ? `<div class="player"><audio id="aud" controls preload="metadata" src="/api/session/${encodeURIComponent(N.id)}/audio"></audio></div>` : "";
+  const a = $("#aud"); if (a) a.ontimeupdate = () => highlight(a.currentTime);
+}
+function playFrom(t) { const a = $("#aud"); if (!a) return; a.currentTime = t; a.play().catch(() => {}); }
+function highlight(t) {
+  const segs = S.N && S.N.data.segments; if (!segs) return;
+  let idx = -1; for (let i = 0; i < segs.length; i++) { if (segs[i].t0 <= t + 0.2) idx = i; else break; }
+  document.querySelectorAll(".line.playing").forEach((l) => l.classList.remove("playing"));
+  const l = $("#ln" + idx); if (l) l.classList.add("playing");
+}
+
+/* ask */
+function paintDock() {
+  const N = S.N, el = $("#ask-dock"); if (!el) return;
+  if (N.data.live || !N.data.segments.length) { el.innerHTML = ""; return; }
+  el.innerHTML = askForm(N.id, "Ask about this note");
+  bindAsk(N.id);
+}
+function askForm(scope, ph) {
+  return `<div id="answer"></div><form class="ask-row" id="ask-form"><label class="sr" for="q">${esc(ph)}</label><input class="input" id="q" type="text" placeholder="${esc(ph)}..." autocomplete="off"><button class="btn btn-primary" type="submit">Ask</button></form>`;
+}
+function bindAsk(scope) {
+  $("#ask-form").onsubmit = async (e) => {
+    e.preventDefault(); const q = $("#q").value.trim(); if (!q) return;
+    const ans = $("#answer"); ans.innerHTML = `<div class="answer"><span class="caret">Thinking</span></div>`;
+    try {
+      const r = await api("/api/ask", { body: { question: q, session: scope } });
+      ans.innerHTML = `<div class="answer">${esc(r.answer)}${r.sources.length ? `<div class="src">${r.sources.map(esc).join("<br>")}</div>` : ""}</div>`;
+    } catch (err) { ans.innerHTML = ""; fail(err); }
+  };
+}
+function askView() {
+  view.innerHTML = `<div class="page"><h1 class="page-title">Ask Your Notes</h1><p class="lede">Ask a question and get an answer from your own transcripts and course slides, with where it came from.</p>
+    <div style="margin-top:12px">${askForm(null, "Ask all your notes")}</div></div>`;
+  bindAsk(null); $("#q").focus();
+}
+
+/* ---------- modules */
+async function modulesView() {
+  view.innerHTML = `<div class="page"><h1 class="page-title">Modules</h1><p class="lede">Add the lecturer's slides or documents for a module. The app learns the names and jargon, so they're spelled right when you record, and it uses the slides when you ask questions.</p><div id="mods"><p class="hint">Loading...</p></div>
+    <form class="row" id="newmod" style="margin-top:14px"><label class="sr" for="nm">New module name</label><input class="input" id="nm" style="max-width:16rem" placeholder="Module name, e.g. ACC201"><button class="btn" type="submit">Add module</button></form></div>`;
+  $("#newmod").onsubmit = (e) => { e.preventDefault(); const n = $("#nm").value.trim(); if (!n) return; (S.extraModules = S.extraModules || new Set()).add(n); $("#nm").value = ""; paintModules(); };
+  paintModules();
+}
+async function paintModules() {
+  let list = [];
+  try { list = (await api("/api/modules")).modules; } catch (e) { fail(e); }
+  for (const n of S.extraModules || []) if (!list.find((m) => m.name === n)) list.push({ name: n, files: [], terms: 0 });
+  const el = $("#mods"); if (!el) return;
+  if (!list.length) { el.innerHTML = `<div class="empty"><h3>No modules yet.</h3><p>Add one below, then drop in its slides.</p></div>`; return; }
+  el.innerHTML = list.map((m, i) => `<section class="module" data-n="${esc(m.name)}"><h2>${esc(m.name)}</h2>
+    <ul class="files">${m.files.map((f) => `<li><span>${esc(f)}</span><button class="btn-text quiet" data-rm="${esc(f)}" type="button">Remove</button></li>`).join("") || `<li class="hint">No files yet.</li>`}</ul>
+    <label class="drop" data-drop="${i}">Drop slides here, or <span class="btn-text">choose files</span><input type="file" multiple hidden accept=".pdf,.pptx,.docx,.txt,.md"></label>
+    <div class="field"><label for="t${i}">Key terms (${m.terms})</label><textarea id="t${i}" data-terms placeholder="Names, standards and jargon, separated by commas"></textarea><span class="hint">Edit freely. These help the app spell things right.</span></div>
+    <div class="row"><button class="btn" data-ai type="button">Find more terms with AI</button></div></section>`).join("");
+  el.querySelectorAll(".module").forEach(async (sec) => {
+    const name = sec.dataset.n, base = `/api/modules/${encodeURIComponent(name)}`;
+    try { sec.querySelector("[data-terms]").value = (await api(base)).terms.join(", "); } catch (e) { /* new module */ }
+    sec.querySelector("[data-terms]").onchange = (e) => api(base + "/terms", { body: { terms: e.target.value } }).then(() => toast("Saved.", "info", 1500)).catch(fail);
+    sec.querySelector("[data-ai]").onclick = () => api(base + "/suggest-terms", { body: {} }).then(() => toast("Looking for more terms...")).catch(fail);
+    sec.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () => { try { await api(`${base}/files/${encodeURIComponent(b.dataset.rm)}`, { method: "DELETE" }); paintModules(); } catch (e) { fail(e); } });
+    const drop = sec.querySelector(".drop"), inp = drop.querySelector("input");
+    const send = async (files) => { for (const f of files) { try { const r = await api(`${base}/files?name=${encodeURIComponent(f.name)}`, { raw: true, method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f }); toast(`${f.name}: found ${r.new_terms.length} new terms.`); } catch (e) { fail(e); } } paintModules(); };
+    inp.onchange = () => send([...inp.files]);
+    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); }; drop.ondragleave = () => drop.classList.remove("over");
+    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); send([...e.dataTransfer.files]); };
+  });
+}
+
+/* ---------- settings */
+function settingsView() {
+  const st = S.state, s = st.settings;
+  const sel = (id, opts, val) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  view.innerHTML = `<div class="page"><h1 class="page-title">Settings</h1><p class="lede">The defaults work for most people. Changes save as you make them.</p>
+  <section class="section"><h2>Recording</h2>
+    <div class="field"><label for="language">Language being spoken</label>${sel("language", st.languages.map((l) => [l, l]), s.language)}</div>
+    <label class="check"><input type="checkbox" id="live_typing" ${s.live_typing ? "checked" : ""}><span>Show words as they're spoken<small>Uses a bit more processing. It switches itself off if your computer can't keep up.</small></span></label>
+    <label class="check"><input type="checkbox" id="translate_to_en" ${s.translate_to_en ? "checked" : ""}><span>Translate speech into English<small>For lectures in another language. Set the language above to what's being spoken.</small></span></label>
+    <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to this.</span></div>
+  </section>
+  <section class="section"><h2>Notes</h2>
+    <label class="check"><input type="checkbox" id="auto_notes" ${s.auto_notes !== false ? "checked" : ""}><span>Write notes when I stop recording<small>Needs the AI helper (Ollama) running.</small></span></label>
+    <div class="field"><label for="live_notes_min">Also write notes while recording</label>${sel("live_notes_min", [[0, "Off"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [15, "Every 15 minutes"]], s.live_notes_min)}<span class="hint">Needs a fairly fast computer, because the AI runs while it's listening.</span></div>
+    <div class="field"><label for="notes_model">AI model for notes</label><input id="notes_model" type="text" value="${esc(s.notes_model)}"><span class="hint">With 16 GB of memory or more, qwen2.5:7b gives better notes. Install it first with: ollama pull qwen2.5:7b</span></div>
+  </section>
+  <section class="section"><h2>Accuracy and speed</h2>
+    <div class="field"><label for="whisper_model">Speech model</label>${sel("whisper_model", [["auto", `Automatic (${st.auto_model})`], ...st.models.map((m) => [m, m])], s.whisper_model)}
+    <span class="hint">Automatic picks one that keeps up on this computer. Try turbo for more accuracy on a strong computer, or tiny if the text lags.</span></div>
+  </section>
+  <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div></section>
+  <section class="section"><h2>Your data</h2><p>Everything stays on this computer. Nothing is sent anywhere.</p>
+    <div class="kv">${st.where.map(([l, p]) => `<b>${esc(l)}</b><span>${esc(p)}</span>`).join("")}</div>
+    <div class="row"><button class="btn" id="open-data" type="button">Open the notes folder</button></div></section>
+  <section class="section"><h2>Help</h2>
+    <details><summary>Record Zoom, Teams or videos on a Mac</summary><p>Macs can't record their own sound without a free helper. Install BlackHole 2ch from existential.audio/blackhole, open Audio MIDI Setup, press +, choose Create Multi-Output Device, tick your speakers and BlackHole 2ch, then pick that device under System Settings, Sound, Output while you record.</p></details>
+    <details><summary>The notes don't appear</summary><p>Notes need Ollama. Open the Ollama app and leave it running, then press Write notes. First time only: in Terminal or Command Prompt run <code>ollama pull llama3.2:3b</code>.</p></details>
+    <details><summary>The text lags behind the speaker</summary><p>Choose a smaller speech model above (base or tiny), or turn off "Show words as they're spoken". Keeping the microphone close helps more than any setting.</p></details>
+    <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p></section>
+  <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
+  const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
+  ["language", "notes_model", "whisper_model", "glossary"].forEach((k) => save(k, (el) => el.value));
+  ["live_typing", "translate_to_en", "auto_notes"].forEach((k) => save(k, (el) => el.checked));
+  save("live_notes_min", (el) => +el.value);
+  $("#open-data").onclick = () => api("/api/open-data-folder", { body: {} }).catch(fail);
+  $("#quit").onclick = () => api("/api/quit", { body: {} }).then(() => { document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Live Transcriber has quit. You can close this window.</p>`; }).catch(fail);
+  $("#chk").onclick = async () => { $("#upd-msg").textContent = "Checking..."; try { const r = await api("/api/update/check", { body: {} }); S.state.update = r.newer ? r.version : null; paintBanner(); $("#upd-msg").textContent = r.newer ? `Version ${r.version} is ready.` : "You're up to date."; $("#upd2").hidden = !r.newer; } catch (e) { $("#upd-msg").textContent = e.message; } };
+  $("#upd2").onclick = applyUpdate;
+}
+
+/* ---------- start */
+$("#search").addEventListener("input", debounce(async (e) => {
+  S.query = e.target.value.trim(); S.hits = null;
+  if (S.query.length >= 3) { try { S.hits = (await api("/api/search?q=" + encodeURIComponent(S.query))).hits; } catch (err) { /* fall back to title filter */ } }
+  paintRail();
+}, 250));
+$("#menu-btn").onclick = () => document.body.classList.add("nav-open");
+$("#rail-close").onclick = $("#scrim").onclick = () => document.body.classList.remove("nav-open");
+$("#rail-new").addEventListener("click", () => document.body.classList.remove("nav-open"));
+connect();
+api("/api/update/check", { body: {} }).then(async () => { await loadState(); }).catch(() => {});

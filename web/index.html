@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Transcriber</title>
+<meta name="description" content="Private lecture and meeting notes that stay on your computer.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d6b55'/%3E%3Crect x='9' y='9' width='14' height='2.5' rx='1' fill='white'/%3E%3Crect x='9' y='14.7' width='14' height='2.5' rx='1' fill='white'/%3E%3Crect x='9' y='20.4' width='9' height='2.5' rx='1' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="app" id="app">
+  <aside class="rail" id="rail" aria-label="Your notes">
+    <div class="rail-top">
+      <a class="brand" href="#/">Live Transcriber</a>
+      <button class="btn-text rail-close" id="rail-close" type="button">Close</button>
+    </div>
+    <a class="btn btn-primary rail-new" id="rail-new" href="#/">New recording</a>
+    <label class="sr" for="search">Search your notes</label>
+    <input class="search" id="search" type="search" placeholder="Search notes and transcripts" autocomplete="off">
+    <nav class="note-list" id="note-list" aria-label="Notes"></nav>
+    <div class="rail-foot">
+      <a href="#/ask">Ask your notes</a>
+      <a href="#/modules">Modules</a>
+      <a href="#/settings">Settings</a>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <main class="main" id="main" tabindex="-1">
+    <div class="topbar">
+      <button class="btn-text menu-btn" id="menu-btn" type="button">Notes</button>
+      <div class="rec-pill" id="rec-pill" hidden></div>
+    </div>
+    <div id="banner"></div>
+    <div id="view"></div>
+  </main>
+</div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

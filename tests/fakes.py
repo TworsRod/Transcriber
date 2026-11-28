@@ -1,0 +1,114 @@
+"""Stand-ins for the microphone, speech model and AI, so the app can be run and tested without any of them."""
+import sys, time
+from pathlib import Path
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from lt import audio, config, engine, llm, store, web  # noqa: E402
+
+SCRIPT = [
+    "Today we're looking at IFRS 16 and how lessees account for leases.",
+    "Under the old standard, operating leases stayed off the balance sheet.",
+    "Now almost every lease creates a right-of-use asset and a lease liability.",
+    "The liability is the present value of the remaining lease payments.",
+    "Discount them at the rate implicit in the lease, or the incremental borrowing rate.",
+    "Next week's tutorial covers the journal entries, so please read chapter seven.",
+]
+NOTES = """## Summary
+The lecture introduced **IFRS 16** and how lessees now recognise almost every lease on the balance sheet.
+
+## Key points
+- Under the old standard, operating leases stayed off the balance sheet.
+- A lease now creates a right-of-use asset and a lease liability.
+- The liability is the present value of remaining lease payments, discounted at the rate implicit in the lease or the incremental borrowing rate.
+
+## Definitions & terms
+- **Right-of-use asset**: the lessee's right to use the leased item over the lease term.
+
+## Action items / deadlines
+- Read chapter seven before next week's tutorial on journal entries.
+"""
+
+
+class Seg:
+    def __init__(self, text, start=0, end=1):
+        self.text, self.start, self.end = text, start, end
+
+
+class Model:
+    def __init__(self):
+        self.i = 0
+
+    def transcribe(self, data, **kw):
+        secs = len(data) / 16000
+        sentence = SCRIPT[self.i % len(SCRIPT)]
+        if kw.get("beam_size") == 1:  # live typing: only the words heard so far
+            words = sentence.split()
+            n = max(1, min(len(words), int(secs * 2.6)))
+            return iter([Seg(" ".join(words[:n]), 0, secs)]), None
+        self.i += 1
+        return iter([Seg(sentence, 0, secs)]), None
+
+
+class Rec:
+    def __init__(self, level, pace):
+        self.level, self.pace, self.n = level, pace, 0
+
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+    def record(self, numframes):
+        self.n += 1
+        time.sleep(self.pace)
+        talk = (self.n // 28) % 2 == 0   # 7 s of speech, 7 s of quiet
+        x = np.random.default_rng(self.n).standard_normal(numframes) * (self.level if talk else 0.0)
+        return x.reshape(-1, 1).astype(np.float32)
+
+
+class Dev:
+    def __init__(self, level=0.1, pace=0.25): self.level, self.pace = level, pace
+    def recorder(self, samplerate, channels, blocksize): return Rec(self.level, self.pace)
+
+
+def fake_generate(model, prompt, timeout=0, on_token=None, max_tokens=None, should_cancel=None):
+    if "Question:" in prompt:
+        text = "Lessees recognise a right-of-use asset and a lease liability for almost every lease [1]."
+    elif "Translate the following" in prompt:
+        text = "## 摘要\n本讲介绍了 **IFRS 16**。"
+    elif "comma-separated list" in prompt:
+        text = "IFRS 16, right-of-use asset, lease liability, incremental borrowing rate"
+    else:
+        text = NOTES
+    for w in text.split(" "):
+        if on_token:
+            on_token(w + " ")
+            time.sleep(0.02)
+    return text
+
+
+def install(root, pace=0.25):
+    """Point the app at a scratch folder and swap in the fakes."""
+    root = Path(root)
+    config.DATA_DIR = root
+    config.SETTINGS_FILE = root / "settings.json"
+    audio.list_sources = lambda: ({"Speakers (computer audio)": Dev(0.1, pace)}, {"Built-in microphone": Dev(0.08, pace)})
+    engine.load_model = lambda name, progress=lambda m: None: Model()
+    llm.generate = fake_generate
+    llm.check_model = lambda m: None
+    from datetime import datetime, timedelta
+    now = datetime.now()
+    seeds = [("ACC201", "Lease accounting: IFRS 16", now - timedelta(hours=3), True),
+             ("FIN102", "Cost of capital", now - timedelta(days=1, hours=2), True),
+             ("ACC201", "", now - timedelta(days=4), False),
+             ("LAW210", "Contract formation", now - timedelta(days=12), True)]
+    for mod, title, dt, notes in seeds:
+        s = store.Session.create(module=mod, title=title, root=root)
+        s.meta["created"] = dt.isoformat(timespec="seconds")
+        t = 0.0
+        for line in SCRIPT:
+            s.add_segment(t, t + 6, line, "Built-in microphone")
+            t += 7
+        if notes:
+            s.write_text("notes.md", NOTES)
+        s.save()
+    return root

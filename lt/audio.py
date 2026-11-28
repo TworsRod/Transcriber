@@ -18,11 +18,23 @@ def list_sources():
     sc = import_soundcard()
     computer, mics = {}, {}
     try:  # Windows can record its own speakers ('loopback') with no extra software
-        for spk in sc.all_speakers():
+        speakers = list(sc.all_speakers())
+        try:  # the speaker you actually listen through goes first, so it is picked by default
+            default = sc.default_speaker().name
+            speakers.sort(key=lambda sp: sp.name != default)
+        except Exception:
+            pass
+        for spk in speakers:
             computer[f"{spk.name} (computer audio)"] = sc.get_microphone(spk.name, include_loopback=True)
     except Exception:
         pass
-    for m in sc.all_microphones(include_loopback=False):
+    mic_list = list(sc.all_microphones(include_loopback=False))
+    try:
+        default_mic = sc.default_microphone().name
+        mic_list.sort(key=lambda m: m.name != default_mic)
+    except Exception:
+        pass
+    for m in mic_list:
         mics[m.name] = m
     for name, m in mics.items():  # Mac: BlackHole etc. show up as an input
         if "blackhole" in name.lower() or "loopback" in name.lower():

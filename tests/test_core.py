@@ -11,6 +11,7 @@ def mk_session(root):
     s.add_segment(5, 9, "Depreciation allocates the cost of an asset over its useful life.", "Mic")
     s.add_segment(0, 4, "Welcome to week three on IFRS sixteen leases.", "Mic")
     s.add_segment(70, 80, "A lease liability is the present value of lease payments.", "Mic")
+    s.save()
     return s
 
 

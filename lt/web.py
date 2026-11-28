@@ -1,0 +1,835 @@
+"""The app's local web server. It only listens on this computer (127.0.0.1) and nothing leaves it.
+
+The window you see is a normal web page served from here; this file is what lets the page
+record, transcribe, write notes and read your library.
+"""
+import json
+import mimetypes
+import os
+import queue
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlparse
+
+from . import config, exporters, llm, projects, rag, store, trash
+
+WEB_DIR = config.APP_DIR / "web"
+MAX_JSON = 2_000_000
+
+
+class ApiError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+# --------------------------------------------------------------------------- events
+class Hub:
+    """Pushes live updates (words being typed, progress) to the open window."""
+
+    def __init__(self):
+        self.clients = []
+        self.lock = threading.Lock()
+        self.last_seen = time.time()
+
+    def subscribe(self):
+        q = queue.Queue(maxsize=500)
+        with self.lock:
+            self.clients.append(q)
+        return q
+
+    def unsubscribe(self, q):
+        with self.lock:
+            if q in self.clients:
+                self.clients.remove(q)
+            self.last_seen = time.time()
+
+    def publish(self, _type, **data):
+        msg = json.dumps({"type": _type, **data}, ensure_ascii=False)
+        with self.lock:
+            for q in self.clients:
+                try:
+                    q.put_nowait(msg)
+                except queue.Full:
+                    pass  # a stalled window just misses a few live updates
+
+    @property
+    def connected(self):
+        with self.lock:
+            return len(self.clients)
+
+
+# --------------------------------------------------------------------------- the app
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "x"
+
+
+class AppState:
+    def __init__(self):
+        self.hub = Hub()
+        self.settings = config.load_settings()
+        self.engine = None
+        self.rec = None            # the Session being recorded
+        self.rec_started = 0.0
+        self.starting = False
+        self.jobs = {}             # id -> dict
+        self.job_lock = threading.Lock()
+        self.live_busy = False
+        self.live_t = 0.0
+        self.last_live = 0.0
+        self.sources = None        # cached (computer, mics)
+        self.token = secrets.token_urlsafe(24)
+        self.update_info = None
+        self.quit_event = threading.Event()
+
+    # ---- helpers
+    @property
+    def recording(self):
+        return self.rec is not None
+
+    def save_settings(self):
+        config.save_settings(self.settings)
+
+    def session(self, sid):
+        if self.rec is not None and self.rec.folder.name == sid:
+            return self.rec  # the live one, so edits and text stay in step
+        if not re.fullmatch(r"[\w.\-]+", sid or ""):
+            raise ApiError("Not found", 404)
+        folder = config.DATA_DIR / sid
+        if not (folder / "meta.json").exists():
+            raise ApiError("That note no longer exists.", 404)
+        return store.Session.load(folder)
+
+    def devices(self, refresh=False):
+        if self.sources is None or refresh:
+            from . import audio
+            try:
+                self.sources = audio.list_sources()
+            except Exception as e:
+                self.sources = ({}, {})
+                self.hub.publish("toast", level="error", text=f"Couldn't read your audio devices: {e}")
+        return self.sources
+
+    def notes_model(self):
+        return (self.settings.get("notes_model") or "llama3.2:3b").strip()
+
+    # ---- background jobs (notes, translate, import...)
+    def start_job(self, kind, sid, fn):
+        jid = secrets.token_hex(4)
+        job = {"id": jid, "kind": kind, "session": sid, "message": "Starting...", "done": False, "error": ""}
+        with self.job_lock:
+            self.jobs[jid] = job
+
+        def progress(msg):
+            job["message"] = msg
+            self.hub.publish("job", **job)
+
+        def run():
+            try:
+                job["result"] = fn(progress)
+            except llm.OllamaError as e:
+                job["error"] = str(e)
+            except Exception as e:  # shown to the user in plain words
+                job["error"] = str(e) or e.__class__.__name__
+                traceback.print_exc()
+            job["done"] = True
+            self.hub.publish("job", **job)
+            self.hub.publish("sessions")
+        self.hub.publish("job", **job)
+        threading.Thread(target=run, daemon=True).start()
+        return job
+
+    def busy_with(self, sid, kind):
+        return any(j["session"] == sid and j["kind"] == kind and not j["done"] for j in self.jobs.values())
+
+    # ---- recording
+    def resolve_model(self, translate):
+        from . import engine as eng
+        name = eng.resolve_model(self.settings.get("whisper_model", "auto"))
+        if translate and name in eng.NO_TRANSLATE_MODELS:
+            name = "small"
+        return name
+
+    def start_recording(self, use_computer, use_mic, module):
+        from . import engine as eng
+        if self.recording or self.starting:
+            raise ApiError("Already recording.")
+        computer, mics = self.devices()
+        sources = {}
+        if use_computer and computer:
+            label = next(iter(computer))
+            sources[label] = computer[label]
+        if use_mic and mics:
+            label = next(iter(mics))
+            sources[label] = mics[label]
+        if not sources:
+            if use_computer and not computer:
+                raise ApiError("No computer audio found. On a Mac, install BlackHole first (see Settings > Help).")
+            raise ApiError("No microphone found. Check that one is plugged in and allowed.")
+        s = self.settings
+        s["use_computer"], s["use_mic"], s["module"] = bool(use_computer), bool(use_mic), module
+        self.save_settings()
+        lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
+        translate = bool(s.get("translate_to_en"))
+        sess = store.Session.create(module=module, language=lang)
+        self.starting = True
+        self.rec = sess
+        self.rec_started = time.time()
+        self.live_t, self.last_live = 0.0, time.time()
+        model_name = self.resolve_model(translate)
+        e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial)
+        self.engine = e
+        glossary = projects.glossary_for(module, s.get("glossary", ""))
+
+        def go():
+            try:
+                e.start(sources, model_name, lang, translate, glossary, bool(s.get("live_typing", True)))
+                self.starting = False
+                self.hub.publish("recording", state="on", id=sess.folder.name, started=self.rec_started)
+            except Exception as ex:
+                self.starting = False
+                self.rec, self.engine = None, None
+                self.hub.publish("recording", state="error", text=f"Couldn't start: {ex}")
+        threading.Thread(target=go, daemon=True).start()
+        return sess
+
+    def _on_status(self, msg):
+        self.hub.publish("status", text=msg)
+
+    def _on_partial(self, label, text):
+        self.hub.publish("partial", source=label, text=text)
+
+    def _on_segment(self, idx, seg):
+        self.hub.publish("segment", index=idx, segment=seg)
+        self._maybe_live_notes()
+
+    def _maybe_live_notes(self):
+        mins = int(self.settings.get("live_notes_min") or 0)
+        sess = self.rec
+        if not mins or not sess or self.live_busy or time.time() - self.last_live < mins * 60:
+            return
+        segs = [g for g in list(sess.segments) if g["t0"] >= self.live_t]
+        text = " ".join(g["text"] for g in segs)
+        if len(text.split()) < 40:
+            return
+        t_from, t_to = segs[0]["t0"], max(g["t1"] for g in segs)
+        model = self.notes_model()
+        self.live_busy = True
+
+        def go():
+            try:
+                llm.check_model(model)
+                notes = llm.rolling_notes(text, model)
+                sess.write_text("notes_live.md", sess.read_text("notes_live.md")
+                                + f"### {store.fmt_time(t_from)} - {store.fmt_time(t_to)}\n{notes}\n\n")
+                self.live_t, self.last_live = t_to, time.time()
+                self.hub.publish("live_notes", id=sess.folder.name, text=sess.read_text("notes_live.md"))
+            except Exception as ex:
+                self.settings["live_notes_min"] = 0
+                self.hub.publish("toast", level="error", text=f"Live notes stopped: {ex}")
+            finally:
+                self.live_busy = False
+        threading.Thread(target=go, daemon=True).start()
+
+    def stop_recording(self):
+        sess, e = self.rec, self.engine
+        if sess is None:
+            raise ApiError("Not recording.")
+        sid = sess.folder.name
+        self.hub.publish("recording", state="stopping", id=sid)
+
+        def go():
+            try:
+                if e:
+                    e.stop()
+            except Exception as ex:
+                self.hub.publish("toast", level="error", text=f"Something went wrong while saving: {ex}")
+            sess.save()
+            self.rec, self.engine = None, None
+            self.hub.publish("recording", state="off", id=sid)
+            self.hub.publish("sessions")
+            if sess.segments and self.settings.get("auto_notes", True):
+                self.make_notes(sid, quiet=True)
+        threading.Thread(target=go, daemon=True).start()
+        return sid
+
+    # ---- notes etc.
+    def make_notes(self, sid, quiet=False):
+        sess = self.session(sid)
+        if not sess.segments:
+            raise ApiError("There's nothing to write notes from yet.")
+        if self.busy_with(sid, "notes"):
+            raise ApiError("Notes are already being written.")
+        model = self.notes_model()
+        text = sess.plain_text(with_time=False, with_speaker=True)
+        proj = projects.Project(sess.meta.get("module", ""))
+        terms = proj.terms[:80] if proj.exists else None
+
+        def fn(progress):
+            try:
+                llm.check_model(model)
+            except llm.OllamaError:
+                if quiet:  # automatic notes: stay calm, the note still has its transcript
+                    self.hub.publish("toast", level="info",
+                                     text="Notes weren't written because the AI helper (Ollama) isn't running. "
+                                          "Open Ollama, then press Write notes.")
+                    return ""
+                raise
+            self.hub.publish("notes_start", id=sid)
+            notes = llm.make_notes(text, model, progress, terms=terms,
+                                   on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
+            sess.write_text("notes.md", notes + "\n")
+            return "ok"
+        return self.start_job("notes", sid, fn)
+
+    def translate(self, sid, language):
+        sess = self.session(sid)
+        if not sess.segments:
+            raise ApiError("There's nothing to translate yet.")
+        model = self.notes_model()
+        source = sess.read_text("notes.md").strip() or sess.plain_text(with_time=False)
+
+        def fn(progress):
+            llm.check_model(model)
+            out = llm.translate(source, language, model, progress)
+            sess.write_text(f"translation_{slugify(language)}.md", out + "\n")
+            sess.meta.setdefault("translations", {})[slugify(language)] = language
+            sess.save()
+            return slugify(language)
+        return self.start_job("translate", sid, fn)
+
+    def ask(self, question, sid):
+        model = self.notes_model()
+        if sid:
+            pool = [self.session(sid)]
+        else:
+            pool = store.list_sessions()
+        chunks = [c for s in pool for c in rag.chunks_for(s)]
+        for module in sorted({s.meta.get("module", "") for s in pool}):
+            proj = projects.Project(module)
+            if proj.exists:
+                chunks += proj.chunks()
+        top = rag.rank(question, chunks, k=6)
+        llm.check_model(model)
+        ans, sources = llm.ask(question, top, model)
+        return {"answer": ans, "sources": sources}
+
+
+# --------------------------------------------------------------------------- HTTP
+def open_folder(path):
+    path = str(path)
+    if sys.platform.startswith("win"):
+        os.startfile(path)  # noqa
+    elif sys.platform == "darwin":
+        subprocess.run(["open", path])
+    else:
+        subprocess.run(["xdg-open", path])
+
+
+def meta_card(m):
+    return {k: m.get(k) for k in ("id", "title", "module", "created", "duration", "has_notes", "preview",
+                                  "words", "timeless", "source")}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LiveTranscriber"
+    protocol_version = "HTTP/1.1"
+    app: AppState = None  # set by make_server
+
+    def log_message(self, *a):
+        pass
+
+    # ---- plumbing
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")  # blocks DNS-rebinding tricks from other websites
+
+    def _cookie_ok(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "lt" and secrets.compare_digest(v, self.app.token):
+                return True
+        return False
+
+    def _send(self, status, body=b"", ctype="application/json", headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, obj, status=200):
+        self._send(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def _body_json(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_JSON:
+            raise ApiError("Too much data.", 413)
+        raw = self.rfile.read(n) if n else b"{}"
+        self._read += n
+        try:
+            return json.loads(raw or b"{}")
+        except ValueError:
+            raise ApiError("Bad request.")
+
+    def _save_upload(self, name):
+        """Stream an uploaded file to a temp file (big recordings never sit in memory)."""
+        n = int(self.headers.get("Content-Length") or 0)
+        tmpdir = config.DATA_DIR / ".tmp"
+        tmpdir.mkdir(parents=True, exist_ok=True)
+        safe = re.sub(r"[^\w.\- ]+", "_", Path(name).name) or "upload"
+        dest = tmpdir / f"{secrets.token_hex(3)}_{safe}"
+        left = n
+        with open(dest, "wb") as f:
+            while left > 0:
+                chunk = self.rfile.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+                self._read += len(chunk)
+        return dest, safe
+
+    def do_HEAD(self):
+        self._dispatch()
+
+    def do_GET(self):
+        self._dispatch()
+
+    def do_POST(self):
+        self._dispatch()
+
+    def do_DELETE(self):
+        self._dispatch()
+
+    def _drain(self):
+        """Read any request body the handler didn't use, so it can't spill into the next request."""
+        left = int(self.headers.get("Content-Length") or 0) - self._read
+        while left > 0:
+            chunk = self.rfile.read(min(1 << 20, left))
+            if not chunk:
+                break
+            left -= len(chunk)
+
+    def _dispatch(self):
+        self._read = 0
+        try:
+            self._dispatch_inner()
+        finally:
+            try:
+                self._drain()
+            except OSError:
+                pass
+
+    def _dispatch_inner(self):
+        try:
+            if not self._host_ok():
+                return self._send(403, b"Forbidden", "text/plain")
+            url = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            path = url.path
+            # first visit carries the one-time token: remember it in a cookie, then drop it from the address
+            if path == "/" and q.get("t") and secrets.compare_digest(q["t"], self.app.token):
+                return self._send(302, b"", "text/plain", {
+                    "Location": "/", "Set-Cookie": f"lt={self.app.token}; Path=/; HttpOnly; SameSite=Strict"})
+            if path == "/api/ping":
+                return self._json({"app": "live-transcriber", "version": config.app_version()})
+            if not self._cookie_ok():
+                return self._send(401, "Open this app from its shortcut, not from a saved link.".encode(), "text/plain")
+            if path.startswith("/api/"):
+                return self._api(path, q)
+            return self._static(path)
+        except ApiError as e:
+            self._json({"error": str(e)}, e.status)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            traceback.print_exc()
+            try:
+                self._json({"error": f"Something went wrong: {e}"}, 500)
+            except OSError:
+                pass
+
+    def _static(self, path):
+        rel = "index.html" if path in ("/", "") else unquote(path).lstrip("/")
+        f = (WEB_DIR / rel).resolve()
+        if WEB_DIR.resolve() not in f.parents or not f.is_file():
+            return self._send(404, b"Not found", "text/plain")
+        ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype += "; charset=utf-8"
+        self._send(200, f.read_bytes(), ctype)
+
+    # ---- the API
+    def _api(self, path, q):
+        a, m = self.app, self.command
+        parts = [unquote(p) for p in path[5:].split("/") if p]
+
+        if parts == ["events"] and m == "GET":
+            return self._events()
+        if parts == ["state"] and m == "GET":
+            return self._json(self._state())
+        if parts == ["sessions"] and m == "GET":
+            metas = store.list_metas()
+            return self._json({"sessions": [meta_card(x) for x in metas],
+                               "recording": a.rec.folder.name if a.rec else None})
+        if parts == ["search"] and m == "GET":
+            text = (q.get("q") or "").strip()
+            hits = store.search(text, store.list_sessions(), limit=40) if len(text) >= 2 else []
+            return self._json({"hits": [{"id": x.folder.name, "title": x.meta.get("title") or "",
+                                         "module": x.meta.get("module") or "", "created": x.meta.get("created"),
+                                         "t0": x.segments[i]["t0"] if x.timed else None, "text": snip[:200]}
+                                        for x, i, snip in hits]})
+        if parts == ["settings"] and m == "POST":
+            body = self._body_json()
+            allowed = set(config.DEFAULT_SETTINGS) | {"auto_notes"}
+            a.settings.update({k: v for k, v in body.items() if k in allowed})
+            a.save_settings()
+            return self._json({"settings": a.settings})
+        if parts == ["devices"] and m == "GET":
+            c, mi = a.devices(refresh=q.get("refresh") == "1")
+            return self._json({"computer": list(c), "mics": list(mi)})
+        if parts == ["record", "start"] and m == "POST":
+            b = self._body_json()
+            sess = a.start_recording(bool(b.get("computer")), bool(b.get("mic")), (b.get("module") or "").strip())
+            return self._json({"id": sess.folder.name})
+        if parts == ["record", "stop"] and m == "POST":
+            return self._json({"id": a.stop_recording()})
+        if parts == ["record", "module"] and m == "POST":
+            mod = (self._body_json().get("module") or "").strip()
+            if a.rec:
+                a.rec.meta["module"] = mod
+                a.rec.save_soon()
+                if a.engine:
+                    a.engine.set_glossary(projects.glossary_for(mod, a.settings.get("glossary", "")))
+            return self._json({"ok": True})
+        if parts == ["import"] and m == "POST":
+            return self._import(q)
+        if parts == ["ask"] and m == "POST":
+            b = self._body_json()
+            question = (b.get("question") or "").strip()
+            if not question:
+                raise ApiError("Type a question first.")
+            return self._json(a.ask(question, b.get("session")))
+        if parts == ["open-data-folder"] and m == "POST":
+            config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+            open_folder(config.DATA_DIR)
+            return self._json({"ok": True})
+        if parts == ["update", "check"] and m == "POST":
+            from . import updater
+            try:
+                remote = updater.remote_version()
+            except Exception:
+                raise ApiError("Couldn't check for updates. Either you're offline or the project page isn't public.")
+            newer = updater.vtuple(remote) > updater.vtuple(config.app_version())
+            a.update_info = remote if newer else None
+            return self._json({"newer": newer, "version": remote, "current": config.app_version()})
+        if parts == ["update", "apply"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first, then update.")
+            from . import updater
+            job = a.start_job("update", "", lambda progress: "updated" if updater.apply_update(progress=progress)
+                              else "same")
+            return self._json(job)
+        if parts == ["quit"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first.")
+            self._json({"ok": True})
+            a.quit_event.set()
+            return
+
+        if parts and parts[0] == "modules":
+            return self._modules(parts[1:], m, q)
+        if len(parts) >= 2 and parts[0] == "session":
+            return self._session_api(parts[1], parts[2:], m, q)
+        raise ApiError("Not found", 404)
+
+    def _state(self):
+        a = self.app
+        from . import engine as eng
+        s = dict(a.settings)
+        return {
+            "version": config.app_version(), "settings": s,
+            "auto_model": eng.auto_model(), "models": eng.WHISPER_MODELS,
+            "languages": list(eng.LANGUAGES), "translate_languages": llm.LANGUAGES,
+            "recording": a.rec.folder.name if a.rec else None, "starting": a.starting,
+            "started": a.rec_started if a.rec else None,
+            "update": a.update_info, "modules": self._module_names(),
+            "data_dir": str(config.DATA_DIR),
+            "where": [[label, str(p)] for label, p in config.where_is_everything()],
+            "platform": sys.platform,
+        }
+
+    def _module_names(self):
+        names = {m.get("module") for m in store.list_metas() if m.get("module")}
+        names.update(projects.list_projects())
+        return sorted(names, key=str.lower)
+
+    def _events(self):
+        q = self.app.hub.subscribe()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        try:
+            self.wfile.write(b"retry: 1500\n\n")
+            self.wfile.flush()
+            while not self.app.quit_event.is_set():
+                try:
+                    msg = q.get(timeout=10)
+                    self.wfile.write(f"data: {msg}\n\n".encode("utf-8"))
+                except queue.Empty:
+                    self.wfile.write(b": keep-alive\n\n")  # also tells us when the window has closed
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            self.app.hub.unsubscribe(q)
+            self.close_connection = True
+
+    # ---- sessions
+    def _session_api(self, sid, rest, m, q):
+        a = self.app
+        from . import diarize
+        s = a.session(sid)
+        live = a.rec is s
+        if not rest and m == "GET":
+            tr = sorted(p.name[len("translation_"):-3] for p in s.folder.glob("translation_*.md"))
+            names = s.meta.get("translations", {})
+            return self._json({
+                "id": sid, "meta": s.meta, "segments": s.segments, "has_audio": s.has_audio,
+                "notes": s.read_text("notes.md"), "live_notes": s.read_text("notes_live.md"),
+                "translations": [{"id": t, "language": names.get(t, t.replace("_", " ").title())} for t in tr],
+                "live": live, "speakers": diarize.speakers_in(s),
+                "writing_notes": a.busy_with(sid, "notes"),
+            })
+        if rest == ["meta"] and m == "POST":
+            b = self._body_json()
+            for k in ("title", "module"):
+                if k in b:
+                    s.meta[k] = str(b[k]).strip()[:200]
+            s.save()
+            self.app.hub.publish("sessions")
+            return self._json({"ok": True})
+        if rest == ["notes"] and m == "POST":
+            s.write_text("notes.md", self._body_json().get("text", ""))
+            self.app.hub.publish("sessions")
+            return self._json({"ok": True})
+        if len(rest) == 2 and rest[0] == "translation" and m == "GET":
+            if not re.fullmatch(r"[a-z0-9_]+", rest[1]):
+                raise ApiError("Not found", 404)
+            return self._json({"text": s.read_text(f"translation_{rest[1]}.md")})
+        if rest == ["make-notes"] and m == "POST":
+            return self._json(a.make_notes(sid))
+        if rest == ["translate"] and m == "POST":
+            lang = (self._body_json().get("language") or "").strip()
+            if not lang:
+                raise ApiError("Choose a language.")
+            return self._json(a.translate(sid, lang))
+        if rest == ["speakers"] and m == "POST":
+            n = self._body_json().get("count")
+            n = int(n) if str(n or "").isdigit() and int(n) > 0 else None
+            if live:
+                raise ApiError("Stop recording first.")
+            return self._json(a.start_job("speakers", sid, lambda progress: diarize.label_session(s, n, progress)))
+        if rest == ["rename-speaker"] and m == "POST":
+            b = self._body_json()
+            n = diarize.rename_speaker(s, b.get("old", ""), b.get("new", ""))
+            return self._json({"renamed": n})
+        if rest == ["delete"] and m == "POST":
+            if live:
+                raise ApiError("Stop recording before deleting this note.")
+            trash.move_to_trash(s.folder)
+            a.hub.publish("sessions")
+            return self._json({"ok": True})
+        if rest == ["audio"] and m in ("GET", "HEAD"):
+            return self._audio(s)
+        if rest == ["export"] and m == "GET":
+            fmt = q.get("fmt", "docx")
+            if fmt not in ("docx", "pdf", "md"):
+                raise ApiError("Unknown format.")
+            tmp = config.DATA_DIR / ".tmp"
+            tmp.mkdir(parents=True, exist_ok=True)
+            name = exporters.default_filename(s, "." + fmt)
+            out = tmp / f"{secrets.token_hex(3)}_{name}"
+            try:
+                exporters.export(s, out, s.read_text("notes.md"), q.get("transcript", "1") == "1")
+                data = out.read_bytes()
+            finally:
+                out.unlink(missing_ok=True)
+            ctype = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                     "pdf": "application/pdf", "md": "text/markdown; charset=utf-8"}[fmt]
+            return self._send(200, data, ctype, {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+        raise ApiError("Not found", 404)
+
+    def _audio(self, s):
+        """Serve the saved recording with Range support, so the player can jump to any line."""
+        p = s.audio_path
+        if not p.exists():
+            raise ApiError("No audio saved for this note.", 404)
+        size = p.stat().st_size
+        start, end, status = 0, size - 1, 200
+        rng = self.headers.get("Range")
+        if rng:
+            mt = re.fullmatch(r"bytes=(\d*)-(\d*)", rng.strip())
+            if mt and (mt.group(1) or mt.group(2)):
+                if mt.group(1):
+                    start = int(mt.group(1))
+                    end = int(mt.group(2)) if mt.group(2) else size - 1
+                else:
+                    start = max(0, size - int(mt.group(2)))
+                end = min(end, size - 1)
+                if start > end:
+                    return self._send(416, b"", "text/plain", {"Content-Range": f"bytes */{size}"})
+                status = 206
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(p, "rb") as f:
+            f.seek(start)
+            left = length
+            while left > 0:
+                chunk = f.read(min(1 << 18, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
+    # ---- importing recordings / transcripts
+    def _import(self, q):
+        a = self.app
+        kind = q.get("kind", "audio")
+        name = q.get("name", "file")
+        module = (q.get("module") or "").strip()
+        src, safe = self._save_upload(name)
+        title = Path(safe).stem
+        if kind == "text":
+            try:
+                paras = projects.text_paragraphs(src)
+            except Exception as e:
+                raise ApiError(str(e))
+            finally:
+                src.unlink(missing_ok=True)
+            if not paras:
+                raise ApiError("There's no readable text in that file.")
+            sess = store.Session.create(module=module, title=title, source="text")
+            sess.add_text_import(paras)
+            a.hub.publish("sessions")
+            return self._json({"id": sess.folder.name, "job": None})
+        from . import engine as eng
+        from .importer import import_file
+        s = a.settings
+        lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
+        translate = bool(s.get("translate_to_en"))
+        sess = store.Session.create(module=module, title=title, source="import", language=lang)
+        model = a.resolve_model(translate)
+        glossary = projects.glossary_for(module, s.get("glossary", ""))
+
+        def fn(progress):
+            try:
+                n = import_file(src, sess, model, lang, translate, glossary, progress)
+            finally:
+                src.unlink(missing_ok=True)
+            sess.save()
+            if n and s.get("auto_notes", True):
+                a.make_notes(sess.folder.name, quiet=True)
+            return n
+        job = a.start_job("import", sess.folder.name, fn)
+        a.hub.publish("sessions")
+        return self._json({"id": sess.folder.name, "job": job["id"]})
+
+    # ---- modules (course materials)
+    def _modules(self, rest, m, q):
+        a = self.app
+        if not rest and m == "GET":
+            out = []
+            for name in self._module_names():
+                p = projects.Project(name)
+                out.append({"name": name, "files": p.files() if p.exists else [],
+                            "terms": len(p.terms) if p.exists else 0})
+            return self._json({"modules": out})
+        name = rest[0]
+        p = projects.Project(name)
+        if len(rest) == 1 and m == "GET":
+            return self._json({"name": name, "files": p.files() if p.exists else [],
+                               "terms": p.terms if p.exists else []})
+        if rest[1:] == ["terms"] and m == "POST":
+            raw = self._body_json().get("terms", "")
+            p.set_terms(re.split(r"[,\n]", raw) if isinstance(raw, str) else list(raw))
+            return self._json({"terms": p.terms})
+        if rest[1:] == ["files"] and m == "POST":
+            src, safe = self._save_upload(q.get("name", "file"))
+            final = src.with_name(safe)
+            try:
+                if final.exists():
+                    final.unlink()
+                src.rename(final)
+                try:
+                    pages, new = p.add_file(final)
+                except Exception as e:
+                    raise ApiError(f"Couldn't read {safe}: {e}")
+            finally:
+                final.unlink(missing_ok=True)
+                src.unlink(missing_ok=True)
+            return self._json({"pages": pages, "new_terms": new, "files": p.files(), "terms": p.terms})
+        if len(rest) == 3 and rest[1] == "files" and m == "DELETE":
+            p.remove_file(rest[2])
+            return self._json({"files": p.files()})
+        if rest[1:] == ["suggest-terms"] and m == "POST":
+            model = a.notes_model()
+            text = " ".join(pg["text"] for pg in p.pages())
+            if not text.strip():
+                raise ApiError("Add some slides or documents first.")
+
+            def fn(progress):
+                progress("Asking the AI for more terms...")
+                llm.check_model(model)
+                new = llm.suggest_terms(text, model)
+                have = {t.lower() for t in p.terms}
+                p.set_terms(p.terms + [t for t in new if t.lower() not in have])
+                return len(new)
+            return self._json(a.start_job("terms", "", fn))
+        raise ApiError("Not found", 404)
+
+
+# --------------------------------------------------------------------------- start
+def make_server(port=0):
+    state = AppState()
+    handler = type("BoundHandler", (Handler,), {"app": state})
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    httpd.daemon_threads = True
+    return httpd, state
+
+
+def watch_window(state, httpd, grace=25):
+    """Quit when the window has been closed (but never while a recording or job is running)."""
+    def run():
+        while not state.quit_event.is_set():
+            time.sleep(2)
+            idle = state.hub.connected == 0 and time.time() - state.hub.last_seen > grace
+            busy = state.recording or state.starting or any(not j["done"] for j in state.jobs.values())
+            if idle and not busy:
+                state.quit_event.set()
+        httpd.shutdown()
+    threading.Thread(target=run, daemon=True).start()

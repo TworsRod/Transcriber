@@ -1,8 +1,10 @@
 """Saved sessions: one folder per recording with meta, transcript segments, audio and notes."""
 import bisect
 import json
+import os
 import re
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -16,12 +18,24 @@ def fmt_time(sec):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
+def _atomic_write(path, text):
+    """Write via a temp file so a crash or power cut never leaves a half-written file."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 class Session:
+    SAVE_EVERY = 2.0  # seconds: live recording saves at most this often
+
     def __init__(self, folder):
         self.folder = Path(folder)
         self.meta = {}
         self.segments = []
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._dirty = False
+        self._timer = None
 
     # ---- create / load
     @classmethod
@@ -56,11 +70,32 @@ class Session:
 
     # ---- saving
     def save(self):
+        """Write everything now."""
         with self._lock:
-            (self.folder / "meta.json").write_text(json.dumps(self.meta, indent=2), encoding="utf-8")
-            (self.folder / "segments.json").write_text(
-                json.dumps(self.segments, ensure_ascii=False), encoding="utf-8")
-            (self.folder / "transcript.txt").write_text(self.plain_text(with_time=True), encoding="utf-8")
+            if self._timer:
+                self._timer.cancel()
+                self._timer = None
+            self._dirty = False
+            self.meta["words"] = sum(len(g["text"].split()) for g in self.segments)
+            self.meta["preview"] = " ".join(g["text"] for g in self.segments[:6])[:160]
+            _atomic_write(self.folder / "meta.json", json.dumps(self.meta, indent=2))
+            _atomic_write(self.folder / "segments.json", json.dumps(self.segments, ensure_ascii=False))
+            _atomic_write(self.folder / "transcript.txt", self.plain_text(with_time=True))
+
+    def save_soon(self):
+        """Save in a moment. Many quick changes become one write, so recording stays light."""
+        with self._lock:
+            self._dirty = True
+            if self._timer is None:
+                self._timer = threading.Timer(self.SAVE_EVERY, self._flush_timer)
+                self._timer.daemon = True
+                self._timer.start()
+
+    def _flush_timer(self):
+        with self._lock:
+            self._timer = None
+            if self._dirty:
+                self.save()
 
     def add_segment(self, t0, t1, text, source=""):
         with self._lock:
@@ -69,7 +104,7 @@ class Session:
             idx = bisect.bisect_right(keys, seg["t0"])
             self.segments.insert(idx, seg)
             self.meta["duration"] = max(self.meta.get("duration", 0.0), seg["t1"])
-        self.save()
+        self.save_soon()
         return idx
 
     # ---- derived
@@ -130,6 +165,26 @@ def list_sessions(root=None):
             except (OSError, ValueError):
                 continue
     out.sort(key=lambda s: s.meta.get("created", ""), reverse=True)
+    return out
+
+
+def list_metas(root=None):
+    """Light listing for the library: reads only each meta.json, never the transcripts."""
+    root = Path(root) if root else config.DATA_DIR
+    out = []
+    if not root.exists():
+        return out
+    for d in root.iterdir():
+        mj = d / "meta.json"
+        if d.is_dir() and mj.exists():
+            try:
+                m = json.loads(mj.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            m["id"] = d.name
+            m["has_notes"] = (d / "notes.md").exists()
+            out.append(m)
+    out.sort(key=lambda m: m.get("created", ""), reverse=True)
     return out
 
 
