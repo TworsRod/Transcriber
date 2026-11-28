@@ -53,7 +53,9 @@ The microphone works on both with no extra setup (allow microphone access when m
 3. Press **Start**. Text appears every few seconds, after each pause in speech.
 4. Press **Stop** when done, then **Make notes**. Notes are saved as `notes.md` next to `transcript.txt`.
 
-**Accuracy/speed:** `tiny` and `base` are fast; `small` is noticeably more accurate; `medium` is best but needs a strong computer. If the text lags behind the speaker, drop down a size.
+**Accuracy/speed:** the default is `small`, a good balance on a normal laptop. If it mishears words, try `turbo` (or `distil-large-v3` for English only): noticeably more accurate, but it needs a stronger computer and downloads about 1-1.5 GB the first time. If the text lags behind the speaker, go down to `base` or `tiny`. `medium` is slow on most laptops. Speak clearly and keep the mic close: that helps accuracy more than any setting.
+
+**Course terms:** type names and jargon the lecturer uses (e.g. `IFRS 16, depreciation, SFRS(I)`) into the box and the app will spell them correctly more often.
 
 **Translation:** tick "Translate speech into English" and set the language to what's being spoken. This only translates *into English*.
 
