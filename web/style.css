@@ -251,3 +251,5 @@ summary { cursor: pointer; font-weight: 600; }
 
 .meter { width: 64px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; flex: none; }
 .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.star { color: var(--accent); font-weight: 700; }
+.livebar { flex-wrap: wrap; }
