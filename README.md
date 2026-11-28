@@ -1,0 +1,60 @@
+# Live Transcriber + AI Notes
+
+Free, private, works offline. Nothing leaves your computer and nothing needs a subscription.
+
+- **Speech to text:** faster-whisper (open-source Whisper)
+- **Clean notes:** Ollama running a small free AI model on your own computer
+- **Works on:** Windows and Mac
+
+Transcripts and notes are saved in a folder called `TranscribeNotes` in your home folder, one subfolder per session.
+
+---
+
+## One-time setup
+
+### 1. Install Python (skip if you already have it)
+Download from https://www.python.org/downloads/ (version 3.10 to 3.12 is safest).
+On Windows, tick **"Add python.exe to PATH"** in the installer.
+
+### 2. Install the app's parts
+- **Windows:** double-click `install_windows.bat`
+- **Mac:** open Terminal once and run `chmod +x ~/path/to/folder/*.command`
+  (easiest: type `chmod +x ` then drag the `install_mac.command` and `start_mac.command` files onto the Terminal window, press Enter). Then double-click `install_mac.command`. If macOS blocks it, right-click > Open.
+
+This takes a few minutes. The first time you press Start, the app also downloads the speech model (about 150 MB for "base").
+
+### 3. Install Ollama (for the notes)
+Download from https://ollama.com, install it and leave it running. Then open Terminal (Mac) or Command Prompt (Windows) and run:
+
+    ollama pull llama3.2:3b
+
+That's the default notes model (about 2 GB). If you have 16 GB of RAM or more, `ollama pull qwen2.5:7b` gives better notes: type that model name into the "Notes model" box in the app.
+
+### 4. Mac only: capture computer audio (Zoom, Teams, videos)
+Macs can't record their own sound without a helper. Install the free **BlackHole 2ch** (https://existential.audio/blackhole/).
+1. Open **Audio MIDI Setup** > click **+** (bottom left) > **Create Multi-Output Device**.
+2. Tick your speakers/headphones **and** BlackHole 2ch.
+3. In System Settings > Sound > Output, choose that Multi-Output Device while recording.
+4. In the app, BlackHole shows up as "computer audio".
+
+Windows needs nothing extra: it records your speakers directly.
+The microphone works on both with no extra setup (allow microphone access when macOS asks).
+
+---
+
+## Using it
+
+1. Open the app (`start_windows.bat` or `start_mac.command`).
+2. Tick **Computer audio** (Zoom/Teams/videos), **Microphone** (in-person lectures), or both.
+3. Press **Start**. Text appears every few seconds, after each pause in speech.
+4. Press **Stop** when done, then **Make notes**. Notes are saved as `notes.md` next to `transcript.txt`.
+
+**Accuracy/speed:** `tiny` and `base` are fast; `small` is noticeably more accurate; `medium` is best but needs a strong computer. If the text lags behind the speaker, drop down a size.
+
+**Translation:** tick "Translate speech into English" and set the language to what's being spoken. This only translates *into English*.
+
+## If something goes wrong
+- *No computer audio option on Mac:* BlackHole isn't installed, or restart the app after installing.
+- *"Ollama isn't running":* open the Ollama app and try again.
+- *Choppy or delayed text:* use a smaller accuracy/speed option, and close other heavy apps.
+- Please only record lectures and meetings where recording is allowed; check your school's policy and tell people on calls.
