@@ -426,3 +426,42 @@ def test_tray_menu_follows_recording_state_and_survives_missing_screen():
     assert s.quit_event.is_set()
     icon = tray.make(s, lambda: None)      # None on Linux; a real icon object on Windows/Mac
     assert icon is None or hasattr(icon, "run")
+
+
+def test_gpu_support_install_logic(tmp_path, monkeypatch):
+    """The 1 GB download is faked; this checks where libraries are found, activated, and when the button is offered."""
+    import os, sys, types
+    from lt import gpu
+    bin_dir = tmp_path / "nvidia" / "cublas" / ("bin" if sys.platform.startswith("win") else "lib")
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "libx.txt").write_text("not a library")
+    fake = types.ModuleType("nvidia")
+    fake.__path__ = [str(tmp_path / "nvidia")]
+    monkeypatch.setitem(sys.modules, "nvidia", fake)
+    gpu._active.clear()
+    assert gpu.dll_dirs() == [bin_dir]
+    monkeypatch.setenv("PATH", "/usr/bin")
+    gpu.activate()
+    assert os.environ["PATH"].startswith(str(bin_dir))
+    # install: refuses where there is no NVIDIA card, and when disk space is short
+    import pytest
+    class CT:
+        __version__ = "4"
+        @staticmethod
+        def get_cuda_device_count(): return 1
+    monkeypatch.setitem(sys.modules, "ctranslate2", CT)
+    monkeypatch.setattr(gpu.sys, "platform", "win32")
+    monkeypatch.setattr(gpu.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=1 * 2 ** 30))
+    with pytest.raises(RuntimeError, match="free"):
+        gpu.install("small")
+    monkeypatch.setattr(gpu.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=50 * 2 ** 30))
+    seen = []
+    monkeypatch.setattr(gpu, "_pip_run", lambda args, progress, label: seen.append(args) or True)
+    monkeypatch.setattr(gpu, "status", lambda model=None, refresh=False: {"ok": True})
+    monkeypatch.setattr("lt.engine.reset_model", lambda: None)
+    assert "NVIDIA card is on" in gpu.install("small")
+    assert seen[0][0] == "install" and any("cudnn" in a for a in seen[0])
+    monkeypatch.setattr(gpu.sys, "platform", "darwin")
+    with pytest.raises(RuntimeError):
+        gpu.install("small")
+    assert gpu.info()["can_install"] is False       # never offered on a Mac

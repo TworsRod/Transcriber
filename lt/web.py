@@ -845,7 +845,29 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"text": diag.error_log(extra)})
         if parts == ["gpu"] and m == "GET":
             from . import gpu
-            return self._json({"summary": gpu.status().get("summary", "")})
+            return self._json(gpu.info())
+        if parts == ["gpu", "install"] and m == "POST":
+            from . import gpu
+            if a.recording:
+                raise ApiError("Stop recording first.")
+
+            def fn(progress):
+                text = gpu.install(a.resolve_model(False), progress)
+                a.settings["gpu_libs_installed"] = True
+                a.save_settings()
+                return text
+            return self._json(a.start_job("gpu", "", fn))
+        if parts == ["gpu", "remove"] and m == "POST":
+            from . import gpu
+            if a.recording:
+                raise ApiError("Stop recording first.")
+
+            def fn(progress):
+                text = gpu.uninstall(progress)
+                a.settings["gpu_libs_installed"] = False
+                a.save_settings()
+                return text
+            return self._json(a.start_job("gpu", "", fn))
         if parts == ["jobs"] and m == "GET":
             return self._json({"jobs": [j for j in a.jobs.values() if not j["done"]]})
         if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel" and m == "POST":
