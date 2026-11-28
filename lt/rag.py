@@ -58,4 +58,4 @@ def cite(chunk):
     if chunk.get("label"):  # course material: "slides.pptx, slide 4"
         return f"Course material: {chunk['label']}"
     s = chunk["session"]
-    return f"{s.label} @ {fmt_time(chunk['t0'])}"
+    return f"{s.label} @ {fmt_time(chunk['t0'])}" if s.timed else s.label

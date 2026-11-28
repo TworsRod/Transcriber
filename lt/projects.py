@@ -243,3 +243,34 @@ def glossary_for(module, user_terms="", root=None):
     base = ", ".join(parts)
     extra = proj.prompt_terms(max(PROMPT_CHARS - len(base) - 2, 0)) if proj.exists else ""
     return ", ".join(x for x in (base, extra) if x)
+
+
+def text_paragraphs(path, chunk_words=60):
+    """Split a transcript/notes file (.txt .md .docx .pdf) into paragraphs for importing into the library."""
+    path = Path(path)
+    ext = path.suffix.lower()
+    if ext in TEXT_EXT:
+        raw = path.read_text(encoding="utf-8", errors="ignore")
+        blocks = [b.strip() for b in re.split(r"\n\s*\n", raw) if b.strip()]
+        if len(blocks) <= 1:
+            blocks = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    elif ext == ".docx":
+        from docx import Document
+        blocks = [p.text.strip() for p in Document(str(path)).paragraphs if p.text.strip()]
+    elif ext == ".pdf":
+        blocks = []
+        for pg in extract_pages(path):
+            for b in re.split(r"\n\s*\n", pg["text"]):
+                b = " ".join(b.split())
+                if b:
+                    blocks.append(b)
+    else:
+        raise ValueError(f"Can't read '{ext}' files. Use .txt, .md, .docx or .pdf.")
+    out = []
+    for b in blocks:  # keep paragraphs readable: split very long ones
+        words = b.split()
+        if len(words) <= chunk_words * 3:
+            out.append(b)
+        else:
+            out += [" ".join(words[i:i + chunk_words * 2]) for i in range(0, len(words), chunk_words * 2)]
+    return out

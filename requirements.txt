@@ -7,3 +7,4 @@ reportlab
 sherpa-onnx
 pypdf
 python-pptx
+send2trash

@@ -88,6 +88,10 @@ class Session:
         title = self.meta.get("title") or ""
         return " | ".join(p for p in (created, mod, title) if p)
 
+    @property
+    def timed(self):
+        return not self.meta.get("timeless")
+
     def who(self, seg):
         return seg.get("speaker") or (seg.get("source") if self.meta.get("multi_source") else "") or ""
 
@@ -95,9 +99,16 @@ class Session:
         lines = []
         for seg in self.segments:
             who = self.who(seg) if with_speaker else ""
-            head = (f"[{fmt_time(seg['t0'])}] " if with_time else "") + (f"{who}: " if who else "")
+            head = (f"[{fmt_time(seg['t0'])}] " if with_time and self.timed else "") + (f"{who}: " if who else "")
             lines.append(head + seg["text"])
         return "\n\n".join(lines) if with_time else "\n".join(lines)
+
+    def add_text_import(self, paragraphs):
+        """Fill a session from plain text (no audio, so no real timestamps)."""
+        self.meta["timeless"] = True
+        with self._lock:
+            self.segments = [{"t0": 0.0, "t1": 0.0, "text": p, "source": "Text", "speaker": ""} for p in paragraphs]
+        self.save()
 
     def read_text(self, name):
         p = self.folder / name
