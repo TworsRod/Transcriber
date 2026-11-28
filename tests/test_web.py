@@ -56,7 +56,15 @@ def test_api_flow(tmp_path):
         # delete goes to trash (stubbed) without error
         from lt import trash
         trash.move_to_trash = lambda p: None
-        _call(port, f"/api/session/{sid}/delete", {})
+        r = json.loads(_call(port, f"/api/session/{sid}/delete", {})[1])
+        assert sid not in [x["id"] for x in json.loads(_call(port, "/api/sessions")[1])["sessions"]]
+        _call(port, "/api/undo-delete", {"id": r["undo"]})  # the Undo button
+        assert sid in [x["id"] for x in json.loads(_call(port, "/api/sessions")[1])["sessions"]]
+        try:
+            _call(port, "/api/undo-delete", {"id": "../x"})
+            assert False
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
     finally:
         httpd.shutdown()
 

@@ -1,0 +1,37 @@
+[
+  {
+    "v": "2.16.0",
+    "items": [
+      "Deleting a note now shows an Undo button instead of asking first. It still goes to the Recycle Bin or Trash.",
+      "After an update you see this \"What's new\" card once."
+    ]
+  },
+  {
+    "v": "2.15.0",
+    "items": [
+      "Settings now has Basic and Advanced. Basic shows what most people need.",
+      "Spacing is tidier, and buttons are bigger on phones and touch screens."
+    ]
+  },
+  {
+    "v": "2.14.0",
+    "items": [
+      "Notes can follow the lecturer's slide order when the module has slides.",
+      "More > Check against slides finds words that look like mis-hearings of slide terms and offers to fix them.",
+      "Captions: a small window with live text that stays on top of Zoom or a video (Alt+C, Chrome and Edge)."
+    ]
+  },
+  {
+    "v": "2.13.0",
+    "items": [
+      "A smaller install. Extra features like Word export or YouTube links download the first time you use them.",
+      "A ready-to-run download with its own Python, so nothing else needs installing."
+    ]
+  },
+  {
+    "v": "2.12.0",
+    "items": [
+      "Settings > Speed and fixes can install NVIDIA graphics card support in one click."
+    ]
+  }
+]

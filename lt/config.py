@@ -40,6 +40,7 @@ DEFAULT_SETTINGS = {
     "reduce_noise": False,
     "backup_dir": "",
     "onboarded": False,
+    "seen_version": "",
     "ui_text": "normal",
     "ui_contrast": False,
     "ui_theme": "auto",

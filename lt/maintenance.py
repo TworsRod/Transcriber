@@ -46,5 +46,5 @@ def wipe(root=None):
     """Delete every note, recording and course file for good (not the app, models or settings)."""
     root = Path(root) if root else config.DATA_DIR
     for d in list(root.iterdir()) if root.exists() else []:
-        if d.name == "projects" or (d / "meta.json").exists():
+        if d.name in ("projects", ".pending_delete") or (d / "meta.json").exists():
             trash.delete_forever(d)
