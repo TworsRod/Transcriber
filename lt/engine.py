@@ -44,11 +44,14 @@ class Engine:
         self.chunks = queue.Queue()
         self.model = None
         self.last_text = {}
+        self.parts = {}
 
     def start(self, sources, model_name, language, translate, glossary=""):
         """sources: {label: soundcard device}"""
         self.stop_flag.clear()
         self.model = load_model(model_name, self.on_status)
+        if self.stop_flag.is_set():  # Stop was pressed while the model was loading
+            return
         self.language, self.translate = language, translate
         self.glossary = glossary.strip()
         self.session.meta["multi_source"] = len(sources) > 1
