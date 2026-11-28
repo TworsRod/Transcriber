@@ -166,3 +166,24 @@ def test_templates_and_own_notes(monkeypatch):
     assert "Action items" in seen[0] and "meeting transcript" in seen[0] and "ask about budget" in seen[0]
     llm.make_notes("lecture words", "m")
     assert "Likely exam points" in seen[1]
+
+
+def test_selftest_storage_and_long_notes(tmp_path, monkeypatch):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import fakes
+    from lt import llm, maintenance, selftest, engine, audio
+    fakes.install(tmp_path, pace=0.001)
+    res = selftest.run("llama3.2:3b", "base")
+    assert {r["name"] for r in res} == {"Microphone", "Computer audio", "Notes AI", "Speed"} and all(r["ok"] for r in res), res
+    s = store.list_sessions(tmp_path)[0]
+    audio.write_wav(s.audio_path, __import__("numpy").zeros(16000, dtype="float32"))
+    u = maintenance.usage(tmp_path)
+    assert u["audio"] > 0 and u["notes"] == 4
+    assert maintenance.delete_audio(sid=s.folder.name, root=tmp_path) > 0 and not s.has_audio
+    maintenance.wipe(tmp_path)
+    assert store.list_sessions(tmp_path) == []
+    seen = []
+    monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0, **kw: seen.append(p) or "ok")
+    llm.make_notes("word " * 6000, "m")
+    assert len(seen) == 4 and "overall summary" in seen[-1]

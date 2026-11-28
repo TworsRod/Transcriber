@@ -85,6 +85,7 @@ function on(m) {
   const N = S.N;
   switch (m.type) {
     case "status": S.status = m.text; paintLivebar(); break;
+    case "level": { const l = $("#level"); if (l) l.style.width = Math.round(m.level * 100) + "%"; break; }
     case "recording":
       if (m.state === "on") { S.recordingId = m.id; S.started = m.started; S.status = "Listening..."; loadSessions(); paintPill(); if (N && N.id === m.id) { N.data.live = true; paintAll(); } }
       else if (m.state === "stopping") { S.status = "Saving..."; paintLivebar(); }
@@ -160,6 +161,7 @@ function paintBanner() {
 }
 function paintPill() {
   const el = $("#rec-pill"), id = S.recordingId;
+  document.title = id ? "● Recording - Live Transcriber" : "Live Transcriber";
   const here = location.hash === "#/n/" + id;
   if (!id || here) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
@@ -202,6 +204,7 @@ function homeView() {
       <div class="field"><label for="module">Module (optional)</label><input id="module" type="text" list="modules-list" placeholder="e.g. ACC201" autocomplete="off"><datalist id="modules-list">${(st.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
       <span class="hint">Filing it under a module lets the app use that module's slides to spell things right.</span></div>
     </div>`}
+    <p class="hint" style="margin-top:14px">Only record where it's allowed, and tell people on calls. The red dot and the window title show whenever it's listening.</p>
     <p class="add-file">Already have a recording? <label class="btn-text" style="cursor:pointer">Add a recording<input type="file" id="f-audio" hidden accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov,.mkv,.webm"></label>
       or <label class="btn-text" style="cursor:pointer">add a transcript<input type="file" id="f-text" hidden accept=".txt,.md,.docx,.pdf"></label></p>
   </section></div>`;
@@ -275,7 +278,7 @@ function paintLivebar() {
   const N = S.N, el = $("#livebar"); if (!el) return;
   if (!N || !N.data.live) { el.innerHTML = ""; return; }
   const starting = !S.started;
-  el.innerHTML = `<div class="livebar"><span class="dot pulse"></span><span class="timer" id="timer">${starting ? "" : fmtTime(Date.now() / 1000 - S.started)}</span><span class="status" id="status">${esc(S.status || "")}</span><button class="btn btn-primary" id="stop" type="button">Stop</button></div>`;
+  el.innerHTML = `<div class="livebar"><span class="dot pulse"></span><span class="timer" id="timer">${starting ? "" : fmtTime(Date.now() / 1000 - S.started)}</span><span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><button class="btn btn-primary" id="stop" type="button">Stop</button></div>`;
   $("#stop").onclick = async () => { $("#stop").disabled = true; try { await api("/api/record/stop", { body: {} }); } catch (e) { fail(e); $("#stop").disabled = false; } };
 }
 setInterval(() => { const t = $("#timer"); if (t && S.started) t.textContent = fmtTime(Date.now() / 1000 - S.started); }, 1000);
@@ -319,7 +322,7 @@ function menuHtml() {
   return `<div class="menu" role="menu" id="menu">
     <button role="menuitem" data-p="translate" type="button">Translate</button>
     ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
-    <hr><button role="menuitem" class="danger" data-p="delete" type="button">Delete note</button></div>`;
+    <hr>${d.has_audio ? `<button role="menuitem" data-p="delaudio" type="button">Delete audio, keep text</button>` : ""}<button role="menuitem" class="danger" data-p="delete" type="button">Delete note</button></div>`;
 }
 function bindMenu() {
   const N = S.N;
@@ -348,6 +351,10 @@ function paintPanel() {
       <button class="btn btn-primary" id="do" type="button">Label speakers</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
       <span class="hint">It listens to the saved audio and tags each line Speaker 1, Speaker 2 and so on. The first time it downloads about 35 MB. Giving the number makes it more accurate.</span></div>`;
     $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/speakers`, { body: { count: $("#cnt").value.trim() } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+  } else if (N.panel === "delaudio") {
+    el.innerHTML = `<div class="section"><p><strong>Delete the audio for this note?</strong> The transcript and notes stay. You won't be able to replay it.</p>
+      <div class="row"><button class="btn btn-danger" id="do" type="button">Delete audio</button><button class="btn-text quiet" id="no" type="button">Keep it</button></div></div>`;
+    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/delete-audio`, { body: {} }); toast("Audio deleted."); N.panel = null; await reloadNote(); paintAll(); } catch (e) { fail(e); } };
   } else if (N.panel === "delete") {
     el.innerHTML = `<div class="section"><p><strong>Delete this note?</strong> It goes to the ${S.state.platform === "darwin" ? "Trash" : "Recycle Bin"}, so you can get it back from there.</p>
       <div class="row"><button class="btn btn-danger" id="do" type="button">Delete note</button><button class="btn-text quiet" id="no" type="button">Keep it</button></div></div>`;
@@ -530,6 +537,12 @@ function settingsView() {
     <div class="field"><label for="whisper_model">Speech model</label>${sel("whisper_model", [["auto", `Automatic (${st.auto_model})`], ...st.models.map((m) => [m, m])], s.whisper_model)}
     <span class="hint">Automatic picks one that keeps up on this computer and double-checks its speed after your first recording. Try turbo for more accuracy on a strong computer, or tiny if the text lags.</span></div>
   </section>
+  <section class="section"><h2>Test my setup</h2><p>Checks your microphone, computer audio, the notes AI and speed. Speak while it runs.</p>
+    <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul></section>
+  <section class="section"><h2>Privacy and storage</h2><p>Everything is stored on this computer only. Nothing is uploaded.</p><div class="kv" id="usage"><span>Loading...</span></div>
+    <div class="row"><button class="btn" id="del-old" type="button">Delete audio older than 30 days</button><span class="hint">Keeps transcripts and notes.</span></div>
+    <div class="row"><label class="sr" for="wipe-word">Type DELETE to confirm</label><input class="input" id="wipe-word" style="max-width:12rem" placeholder="Type DELETE"><button class="btn btn-danger" id="wipe" type="button">Delete all notes and recordings</button></div>
+    <span class="hint">This can't be undone. Settings and downloaded models stay.</span></section>
   <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div></section>
   <section class="section"><h2>Your data</h2><p>Everything stays on this computer. Nothing is sent anywhere.</p>
     <div class="kv">${st.where.map(([l, p]) => `<b>${esc(l)}</b><span>${esc(p)}</span>`).join("")}</div>
@@ -544,6 +557,13 @@ function settingsView() {
   ["language", "notes_model", "whisper_model", "glossary", "template"].forEach((k) => save(k, (el) => el.value));
   ["live_typing", "translate_to_en", "auto_notes", "battery_saver"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
+  const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
+  const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});
+  usage();
+  $("#del-old").onclick = () => api("/api/storage/delete-audio", { body: { days: 30 } }).then((r) => { toast(`Freed ${mb(r.freed)}.`); usage(); }).catch(fail);
+  $("#wipe").onclick = () => api("/api/wipe", { body: { confirm: $("#wipe-word").value.trim() } }).then(() => { toast("Everything deleted."); $("#wipe-word").value = ""; usage(); loadSessions(); }).catch(fail);
+  $("#selftest").onclick = async () => { const b = $("#selftest"), o = $("#selftest-out"); b.disabled = true; o.innerHTML = `<li class="hint">Checking... the speed test can take a minute the first time.</li>`;
+    try { const r = await api("/api/selftest", { body: {} }); o.innerHTML = r.results.map((x) => `<li><span><strong>${esc(x.name)}:</strong> ${x.ok ? "OK" : "Needs attention"}. ${esc(x.text)}</span></li>`).join(""); } catch (e) { o.innerHTML = ""; fail(e); } b.disabled = false; };
   $("#open-data").onclick = () => api("/api/open-data-folder", { body: {} }).catch(fail);
   $("#quit").onclick = () => api("/api/quit", { body: {} }).then(() => { document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Live Transcriber has quit. You can close this window.</p>`; }).catch(fail);
   $("#chk").onclick = async () => { $("#upd-msg").textContent = "Checking..."; try { const r = await api("/api/update/check", { body: {} }); S.state.update = r.newer ? r.version : null; paintBanner(); $("#upd-msg").textContent = r.newer ? `Version ${r.version} is ready.` : "You're up to date."; $("#upd2").hidden = !r.newer; } catch (e) { $("#upd-msg").textContent = e.message; } };

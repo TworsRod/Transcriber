@@ -248,3 +248,6 @@ summary { cursor: pointer; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.meter { width: 64px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; flex: none; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
