@@ -8,14 +8,21 @@ import numpy as np
 from .config import SAMPLE_RATE
 
 
+def _ole32():
+    import ctypes
+    return ctypes.windll.ole32
+
+
 def com_init():
     """Windows audio needs COM switched on in every thread that uses it. The web server answers each request on a new thread,
-    so without this, listing devices fails with error 0x800401f0 and 'Computer audio' records nothing."""
+    so without this, listing devices fails with error 0x800401f0 and 'Computer audio' records nothing.
+    soundcard switches COM on itself in the thread that first imports it and treats 'already on' as an error, so it is always
+    imported first, here, before this thread's own switch-on."""
     if sys.platform != "win32":
         return
     try:
-        import ctypes
-        ctypes.windll.ole32.CoInitializeEx(None, 0)  # 0 = multithreaded; a repeat call or a different mode is harmless
+        import_soundcard()
+        _ole32().CoInitializeEx(None, 0)  # 0 = multithreaded; 'already on' answers are harmless and ignored
     except Exception:
         pass
 
@@ -27,8 +34,8 @@ def import_soundcard():
 
 def list_sources():
     """Return (computer_audio_sources, microphones) as {label: soundcard device}."""
-    com_init()
     sc = import_soundcard()
+    com_init()
     computer, mics = {}, {}
     try:  # Windows can record its own speakers ('loopback') with no extra software
         speakers = list(sc.all_speakers())
