@@ -106,8 +106,9 @@ function on(m) {
       else if (m.state === "off") { S.recordingId = null; S.target = {}; S.typed = {}; paintPill(); loadSessions(); if (N && N.id === m.id) { N.data.live = false; reloadNote().then(paintAll); } }
       else if (m.state === "error") { S.recordingId = null; S.starting = false; paintPill(); fail(new Error(m.text)); if (location.hash.startsWith("#/n/")) location.hash = "#/"; else route(true); }
       break;
-    case "partial": setTarget(m.source, m.text); break;
+    case "partial": capFeed(m.source, m.text, false); setTarget(m.source, m.text); break;
     case "segment":
+      capFeed(m.segment.source, m.segment.text, true);
       if (N && N.data.live) {
         const segs = N.data.segments; segs.splice(m.index, 0, m.segment); delete S.target[m.segment.source]; delete S.typed[m.segment.source];
         if (!(N.tab === "transcript" && m.index === segs.length - 1 && segs.length > 1 && appendLine(m.index))) paintTranscript();
@@ -410,11 +411,39 @@ function paintLivebar() {
   const N = S.N, el = $("#livebar"); if (!el) return;
   if (!N || !N.data.live) { el.innerHTML = ""; return; }
   const starting = !S.started;
-  el.innerHTML = `<div class="livebar"><span class="dot pulse"></span><span class="timer" id="timer">${starting ? "" : fmtTime(Date.now() / 1000 - S.started)}</span><span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><span class="slide-note" id="slide-note">${esc(S.slideText || "")}</span><button class="btn" id="flag" type="button">Flag this</button><button class="btn" id="recap" type="button">What did I miss?</button><button class="btn btn-primary" id="stop" type="button">Stop</button></div><div id="recap-out" aria-live="polite"></div>`;
+  el.innerHTML = `<div class="livebar"><span class="dot pulse"></span><span class="timer" id="timer">${starting ? "" : fmtTime(Date.now() / 1000 - S.started)}</span><span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><span class="slide-note" id="slide-note">${esc(S.slideText || "")}</span><button class="btn" id="flag" type="button">Flag this</button><button class="btn" id="caps" type="button" title="Tiny captions that stay on top of other windows (Alt+C)">Captions</button><button class="btn" id="recap" type="button">What did I miss?</button><button class="btn btn-primary" id="stop" type="button">Stop</button></div><div id="recap-out" aria-live="polite"></div>`;
   $("#flag").onclick = flagNow;
+  $("#caps").onclick = toggleCaptions;
   $("#recap").onclick = async () => { const o = $("#recap-out"); o.innerHTML = `<div class="answer"><span class="caret">Catching up</span></div>`;
     try { const r = await api(`/api/session/${encodeURIComponent(N.id)}/recap`, { body: {} }); o.innerHTML = `<div class="answer">${md(r.text)}</div>`; } catch (e) { o.innerHTML = ""; fail(e); } };
   $("#stop").onclick = async () => { $("#stop").disabled = true; try { await api("/api/record/stop", { body: {} }); } catch (e) { fail(e); $("#stop").disabled = false; } };
+}
+/* ---------- mini caption bar: a small window that stays on top of Zoom, Teams and videos while you record */
+const CAP = { win: null, box: null, lines: [], partial: {} };
+function capPaint() {
+  if (!CAP.box) return;
+  const live = Object.values(CAP.partial).filter(Boolean).join(" ");
+  CAP.box.textContent = (CAP.lines.slice(-2).join(" ") + " " + live).trim().split(/\s+/).slice(-32).join(" ") || "Listening...";
+}
+function capFeed(source, text, final) {
+  if (!CAP.win) return;
+  if (final) { CAP.lines.push(text); delete CAP.partial[source]; if (CAP.lines.length > 6) CAP.lines.shift(); } else CAP.partial[source] = text;
+  capPaint();
+}
+async function toggleCaptions() {
+  if (CAP.win) { CAP.win.close(); return; }
+  let w = null, onTop = false;
+  try { if (window.documentPictureInPicture) { w = await documentPictureInPicture.requestWindow({ width: 560, height: 130 }); onTop = true; } } catch (e) { w = null; }
+  if (!w) w = window.open("", "lt-captions", "popup=yes,width=560,height=130");
+  if (!w) { toast("Your browser blocked the caption window. Allow pop-ups for this page and try again.", "error"); return; }
+  const d = w.document; d.title = "Captions";
+  d.body.style.cssText = "margin:0;background:#111;color:#fff;font:600 24px/1.35 system-ui,sans-serif;padding:12px 16px;overflow:hidden";
+  const box = d.createElement("div"); box.setAttribute("aria-live", "polite"); d.body.appendChild(box);
+  CAP.win = w; CAP.box = box; CAP.lines = []; CAP.partial = {};
+  w.addEventListener("pagehide", () => { CAP.win = null; CAP.box = null; });
+  w.addEventListener("keydown", (e) => { if (e.key === "Escape") w.close(); });
+  capPaint();
+  if (!onTop) toast("This browser can't keep the captions on top. Chrome or Edge can. You can still drag this window next to your lesson.", "info", 9000);
 }
 async function flagNow() { try { const r = await api("/api/record/flag", { body: {} }); if (S.N) (S.N.data.flags = S.N.data.flags || []).push(r.t); toast("Flagged. It will be starred in your notes.", "info", 1800); paintTranscript(); } catch (e) { fail(e); } }
 setInterval(() => { const t = $("#timer"); if (t && S.started) t.textContent = fmtTime(Date.now() / 1000 - S.started); }, 1000);
@@ -458,6 +487,7 @@ function menuHtml() {
     <hr><label class="check" style="padding:6px 10px"><input type="checkbox" id="inc" ${N.noTranscript ? "" : "checked"}><span>Include the transcript</span></label></div>`;
   return `<div class="menu" role="menu" id="menu">
     <button role="menuitem" data-p="translate" type="button">Translate</button>
+    ${d.segments.length ? `<button role="menuitem" data-p="factcheck" type="button">Check against slides</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="polish" type="button">Improve transcript</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
     ${d.notes.trim() ? `<button role="menuitem" data-p="history" type="button">Notes history</button>` : ""}
@@ -505,6 +535,17 @@ function paintPanel() {
       $("#vers").innerHTML = r.versions.length ? r.versions.map((v) => `<li><span>${esc(when(v.when, true))}: ${esc(v.preview)}...</span><button class="btn-text" data-v="${v.id}" type="button">Restore</button></li>`).join("") : `<li class="hint">No earlier versions yet. One is kept each time notes are rewritten.</li>`;
       document.querySelectorAll("[data-v]").forEach((b) => b.onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/restore`, { body: { id: b.dataset.v } }); toast("Restored. The version you replaced is in the history too."); N.panel = null; await reloadNote(); paintAll(); } catch (e) { fail(e); } });
     }).catch(fail);
+  } else if (N.panel === "factcheck") {
+    el.innerHTML = `<div class="section"><h2>Check against slides</h2><ul class="files" id="fc"><li class="hint">Checking...</li></ul><button class="btn-text quiet" id="no" type="button">Close</button></div>`;
+    const base = `/api/session/${encodeURIComponent(N.id)}/factcheck`;
+    const draw = (r) => {
+      $("#fc").innerHTML = !r.have_slides ? `<li class="hint">This note's module has no slides yet. Add a PowerPoint or PDF to the module under Modules, then check again.</li>`
+        : r.items.length ? r.items.map((x, i) => `<li><span>"${esc(x.word)}" might be <b>${esc(x.suggestion)}</b> (${esc(x.where)}). Heard ${x.count} time${x.count > 1 ? "s" : ""}: <em>${esc(x.context.length > 90 ? x.context.slice(0, 90) + "..." : x.context)}</em></span><button class="btn-text" data-fix="${i}" type="button">Fix everywhere</button><button class="btn-text quiet" data-ign="${i}" type="button">It's right</button></li>`).join("")
+        : `<li class="hint">Nothing looks off. Every unusual word either matches your slides or isn't close to a slide term.</li>`;
+      document.querySelectorAll("[data-fix]").forEach((b) => b.onclick = async () => { const x = r.items[+b.dataset.fix]; try { const k = await api(base, { body: { word: x.word, suggestion: x.suggestion } }); toast(`Fixed in ${k.changed} line${k.changed === 1 ? "" : "s"}. New recordings fix it automatically.`); await reloadNote(); paintAll(); r.items.splice(+b.dataset.fix, 1); draw(r); } catch (e) { fail(e); } });
+      document.querySelectorAll("[data-ign]").forEach((b) => b.onclick = async () => { const x = r.items[+b.dataset.ign]; try { await api(base, { body: { word: x.word, ignore: true } }); r.items.splice(+b.dataset.ign, 1); draw(r); } catch (e) { fail(e); } });
+    };
+    api(base).then(draw).catch(fail);
   } else if (N.panel === "delaudio") {
     el.innerHTML = `<div class="section"><p><strong>Delete the audio for this note?</strong> The transcript and notes stay. You won't be able to replay it.</p>
       <div class="row"><button class="btn btn-danger" id="do" type="button">Delete audio</button><button class="btn-text quiet" id="no" type="button">Keep it</button></div></div>`;
@@ -724,6 +765,7 @@ function settingsView() {
   </section>
   <section class="section"><h2>Notes</h2>
     <div class="field"><label for="template">Default note style</label>${sel("template", Object.entries(st.templates), s.template)}<span class="hint">Lecture adds likely exam points. Meeting lists decisions and action items. You can change it per note.</span></div>
+    <label class="check"><input type="checkbox" id="slide_notes" ${s.slide_notes !== false ? "checked" : ""}><span>Order notes by the lecturer's slides<small>When the module has a PowerPoint or PDF, notes follow its slide order and mention slide numbers.</small></span></label>
     <label class="check"><input type="checkbox" id="auto_chapters" ${s.auto_chapters !== false ? "checked" : ""}><span>Split long recordings into chapters<small>Needs the notes AI. Runs after the notes are written.</small></span></label>
     <label class="check"><input type="checkbox" id="auto_notes" ${s.auto_notes !== false ? "checked" : ""}><span>Write notes when I stop recording<small>Needs the AI helper (Ollama) running.</small></span></label>
     <div class="field"><label for="live_notes_min">Also write notes while recording</label>${sel("live_notes_min", [[0, "Off"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [15, "Every 15 minutes"]], s.live_notes_min)}<span class="hint">Needs a fairly fast computer, because the AI runs while it's listening.</span></div>
@@ -760,14 +802,14 @@ function settingsView() {
   <section class="section"><h2>Help</h2>
     <details><summary>Record Zoom, Teams or videos on a Mac</summary><p>Macs can't record their own sound without a free helper. Install BlackHole 2ch from existential.audio/blackhole, open Audio MIDI Setup, press +, choose Create Multi-Output Device, tick your speakers and BlackHole 2ch, then pick that device under System Settings, Sound, Output while you record.</p></details>
     <details><summary>The notes don't appear</summary><p>Notes need Ollama. Open the Ollama app and leave it running, then press Write notes. First time only: in Terminal or Command Prompt run <code>ollama pull llama3.2:3b</code>.</p></details>
-    <details><summary>Keyboard shortcuts</summary><p>Alt+R starts or stops recording. Alt+F flags the moment you just heard. Alt+N jumps to your own notes while recording. Alt+/ goes to search. On a Mac, use Option instead of Alt.</p></details>
+    <details><summary>Keyboard shortcuts</summary><p>Alt+R starts or stops recording. Alt+F flags the moment you just heard. Alt+C opens tiny captions that stay on top of Zoom or a video (Chrome and Edge). Alt+N jumps to your own notes while recording. Alt+/ goes to search. On a Mac, use Option instead of Alt.</p></details>
     <details><summary>The text lags behind the speaker</summary><p>Choose a smaller speech model above (base or tiny), or turn off "Show words as they're spoken". Keeping the microphone close helps more than any setting.</p></details>
     <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p></section>
   <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
   ["language", "notes_model", "whisper_model", "glossary", "template", "accent", "backup_dir", "ui_text", "ui_theme"].forEach((k) => save(k, (el) => el.value));
   $("#tray").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("tray").then((ok) => { if (ok) toast("Done. The icon appears next time you open the app.", "info", 6000); else { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
-  ["live_typing", "translate_to_en", "auto_notes", "auto_chapters", "battery_saver", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
+  ["live_typing", "translate_to_en", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
   const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});
@@ -809,10 +851,11 @@ function settingsView() {
   $("#rb").onclick = () => api("/api/update/rollback", { body: {} }).then((r) => { $("#rb-msg").textContent = `Went back to ${r.version}. Press Restart now at the top.`; $("#rb").disabled = true; loadState(); }).catch(fail);
 }
 
-/* ---------- keyboard shortcuts: Alt+R record/stop, Alt+F flag, Alt+N your notes, Alt+/ search (Option on a Mac) */
+/* ---------- keyboard shortcuts: Alt+R record/stop, Alt+F flag, Alt+C captions, Alt+N your notes, Alt+/ search (Option on a Mac) */
 document.addEventListener("keydown", (e) => {
   if (!e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.code === "KeyR") { e.preventDefault(); const stop = $("#stop"), go = $("#go"); if (stop) stop.click(); else if (go) go.click(); else if (S.recordingId) location.hash = "#/n/" + S.recordingId; else { location.hash = "#/"; setTimeout(() => { const g = $("#go"); if (g) g.click(); }, 150); } }
+  else if (e.code === "KeyC" && S.recordingId) { e.preventDefault(); toggleCaptions(); }
   else if (e.code === "KeyF" && S.recordingId) { e.preventDefault(); flagNow(); }
   else if (e.code === "KeyN" && S.N && S.N.data.live) { e.preventDefault(); selectTab("notes").then(() => { const m = $("#mine"); if (m) m.focus(); }); }
   else if (e.code === "Slash") { e.preventDefault(); $("#search").focus(); }

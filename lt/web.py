@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
-from . import backup, config, exporters, extras, llm, maintenance, projects, rag, store, trash
+from . import backup, config, exporters, extras, factcheck, llm, maintenance, projects, rag, store, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
@@ -456,6 +456,7 @@ class AppState:
         proj = projects.Project(sess.meta.get("module", ""))
         terms = proj.terms[:80] if proj.exists else None
         template = sess.meta.get("template") or self.settings.get("template", "lecture")
+        slides = llm.slide_outline(proj.pages()) if proj.exists and self.settings.get("slide_notes", True) else ""
         mine = sess.read_text("my_notes.md")
         flagged = flagged_lines(sess)
         if flagged:
@@ -473,7 +474,7 @@ class AppState:
                     return ""
                 raise
             self.hub.publish("notes_start", id=sid)
-            notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine,
+            notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine, slides=slides,
                                    on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
             sess.save_notes(notes + "\n", force=True)
             if self.settings.get("auto_chapters", True):
@@ -1088,6 +1089,31 @@ class Handler(BaseHTTPRequestHandler):
             s.save()
             learned = projects.Project(s.meta.get("module", "")).learn(old, text) if old != text else {}
             return self._json({"learned": learned})
+        if rest == ["factcheck"] and m == "GET":
+            proj = projects.Project(s.meta.get("module", ""))
+            pages = proj.pages() if proj.exists else []
+            if not pages:
+                return self._json({"items": [], "have_slides": False})
+            items = factcheck.find(s.segments, pages, factcheck.load_ignored(proj.folder))
+            return self._json({"items": items, "have_slides": True})
+        if rest == ["factcheck"] and m == "POST":
+            b = self._body_json()
+            word, fix = (b.get("word") or "").strip(), (b.get("suggestion") or "").strip()
+            if not word or not re.fullmatch(r"[A-Za-z][A-Za-z'-]*", word):
+                raise ApiError("Nothing to change.")
+            proj = projects.Project(s.meta.get("module", ""))
+            if b.get("ignore"):
+                factcheck.save_ignored(proj.folder, factcheck.load_ignored(proj.folder) + [word])
+                return self._json({"ok": True})
+            if live:
+                raise ApiError("Stop recording first.")
+            if not re.fullmatch(r"[A-Za-z][A-Za-z'-]*", fix):
+                raise ApiError("Nothing to change.")
+            n = factcheck.apply(s.segments, word, fix)
+            if n:
+                s.save()
+                proj.learn(word, fix)  # next recordings are corrected automatically
+            return self._json({"changed": n})
         if rest == ["polish"] and m == "POST":
             if live:
                 raise ApiError("Stop recording first.")
