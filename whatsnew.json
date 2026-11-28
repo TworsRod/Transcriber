@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.18.0",
+    "items": [
+      "Searching your notes is faster on big libraries. It uses a small search index kept next to your notes. Your notes stay the real copy, and the index rebuilds itself if it's ever lost."
+    ]
+  },
+  {
     "v": "2.17.0",
     "items": [
       "Drop audio, video, PDF, PowerPoint, Word or text files anywhere in the window to add them.",
