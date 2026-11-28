@@ -283,3 +283,55 @@ def test_youtube_link_check():
     for bad in ("", "https://evil.example/watch?v=x", "file:///etc/passwd", "http://127.0.0.1:8000/"):
         with pytest.raises(ValueError):
             youtube.check_url(bad)
+
+
+def test_scrub_removes_personal_details():
+    import getpass
+    from lt import diag
+    me = getpass.getuser()
+    mail = "x" + "@" + "example" + ".org"
+    text = f"File C:\\Users\\{me}\\TranscribeNotes\\x.py and /home/{me}/a, mail {mail}, ip 192.168.1.20, Yeti Mic, cookie=abc123"
+    out = diag.scrub(text, extra=["Yeti Mic"])
+    for secret in ("@", "192.168.1.20", "Yeti Mic", "abc123"):
+        assert secret not in out
+    assert mail not in out
+    if len(me) > 2:
+        assert me not in out
+
+
+def test_update_can_be_rolled_back(tmp_path, monkeypatch):
+    import io, zipfile
+    from lt import updater
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "app.py").write_text("old")
+    (app / "VERSION").write_text("1.0.0")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("r/app.py", "new")
+        z.writestr("r/extra.txt", "added")
+    zpath = tmp_path / "u.zip"
+    zpath.write_bytes(buf.getvalue())
+    monkeypatch.setattr(updater, "_urlopen", lambda url, timeout=20: open(zpath, "rb"))
+    monkeypatch.setattr(updater.config, "app_version", lambda: "1.0.0")
+    assert updater.apply_update(zip_url="x", app_dir=app)
+    assert (app / "app.py").read_text() == "new" and (app / "extra.txt").exists()
+    assert updater.rollback_info(app) == "1.0.0"
+    assert updater.rollback(app) == "1.0.0"
+    assert (app / "app.py").read_text() == "old" and not (app / "extra.txt").exists()
+    assert updater.rollback_info(app) is None
+
+
+def test_gpu_never_blocks_cpu(monkeypatch):
+    from lt import gpu
+    gpu._cache.clear()
+    monkeypatch.setattr(gpu, "_libs_load", lambda: "cublas64_12.dll")
+    class FakeCT:
+        __version__ = "0"
+        @staticmethod
+        def get_cuda_device_count():
+            return 1
+    import sys
+    monkeypatch.setitem(sys.modules, "ctranslate2", FakeCT)
+    r = gpu.status("small", refresh=True)
+    assert r["ok"] is False and "cublas64_12.dll" in r["summary"]

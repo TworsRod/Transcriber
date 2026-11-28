@@ -2,6 +2,7 @@
 Your recordings and notes live in ~/TranscribeNotes and are never touched."""
 import hashlib
 import io
+import json
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from . import config
 
-SKIP_DIRS = {".git", ".venv", "__pycache__", ".github"}
+SKIP_DIRS = {".git", ".venv", "__pycache__", ".github", ".previous"}
 # Launcher scripts may be running right now, so existing ones are never overwritten.
 KEEP_EXISTING_EXT = {".bat", ".command"}
 
@@ -63,6 +64,9 @@ def apply_update(zip_url=None, app_dir=None, progress=lambda m: None):
     top = names[0].split("/")[0]
     old_req = _file_hash(app_dir / "requirements.txt")
     changed = []
+    prev = app_dir / ".previous"  # a copy of what this update replaces, so it can be undone
+    shutil.rmtree(prev, ignore_errors=True)
+    manifest = {"version": config.app_version(), "created": [], "replaced": []}
     with tempfile.TemporaryDirectory() as tmp:
         zf.extractall(tmp)
         src_root = Path(tmp) / top
@@ -81,8 +85,17 @@ def apply_update(zip_url=None, app_dir=None, progress=lambda m: None):
             if dst.exists() and dst.read_bytes() == src.read_bytes():
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.exists():
+                (prev / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dst, prev / "files" / rel)
+                manifest["replaced"].append(rel.as_posix())
+            else:
+                manifest["created"].append(rel.as_posix())
             shutil.copy2(src, dst)
             changed.append(str(rel))
+    if changed:
+        prev.mkdir(parents=True, exist_ok=True)
+        (prev / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     if _file_hash(app_dir / "requirements.txt") != old_req:
         progress("Installing new parts (this can take a few minutes)...")
         res = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(app_dir / "requirements.txt")],
@@ -90,3 +103,32 @@ def apply_update(zip_url=None, app_dir=None, progress=lambda m: None):
         if res.returncode != 0:
             raise RuntimeError("Updated the app, but installing new parts failed:\n" + res.stderr[-600:])
     return changed
+
+
+def rollback_info(app_dir=None):
+    """The version an update can be undone to, or None."""
+    try:
+        return json.loads(((Path(app_dir) if app_dir else config.APP_DIR) / ".previous" / "manifest.json").read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def rollback(app_dir=None):
+    """Put back the files the last update replaced and remove the ones it added. Recordings and notes are never touched."""
+    app_dir = Path(app_dir) if app_dir else config.APP_DIR
+    prev = app_dir / ".previous"
+    try:
+        m = json.loads((prev / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise RuntimeError("There's no earlier version saved to go back to.")
+    root = app_dir.resolve()
+    for rel in m["replaced"]:
+        dst = (app_dir / rel).resolve()
+        if root in dst.parents and (prev / "files" / rel).exists():
+            shutil.copy2(prev / "files" / rel, dst)
+    for rel in m["created"]:
+        dst = (app_dir / rel).resolve()
+        if root in dst.parents:
+            dst.unlink(missing_ok=True)
+    shutil.rmtree(prev, ignore_errors=True)
+    return m["version"]

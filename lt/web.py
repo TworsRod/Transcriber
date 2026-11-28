@@ -148,6 +148,18 @@ class AppState:
         threading.Thread(target=run, daemon=True).start()
         return job
 
+    def warm_up(self):
+        """Load the speech model and wake the notes AI in the background, so Record starts at once."""
+        if self.recording:
+            return False
+        name = self.resolve_model(False)
+        from . import engine as eng
+        eng.preload(name)
+        notes_model = self.notes_model()
+        if self.settings.get("auto_notes", True) and notes_model:
+            threading.Thread(target=lambda: _wake_ollama(notes_model), daemon=True).start()
+        return True
+
     def backup_now(self, quiet=True):
         dest = (self.settings.get("backup_dir") or "").strip()
         if not dest:
@@ -390,6 +402,14 @@ def open_folder(path):
         subprocess.run(["open", path])
     else:
         subprocess.run(["xdg-open", path])
+
+
+def _wake_ollama(model):
+    """Ask Ollama to load the notes model into memory (it keeps it for 30 minutes). Silent if Ollama isn't running."""
+    try:
+        llm.generate(model, "Hi", max_tokens=1, timeout=120)
+    except Exception:
+        pass
 
 
 def eng_models():
@@ -644,6 +664,40 @@ class Handler(BaseHTTPRequestHandler):
             job = a.start_job("update", "", lambda progress: "updated" if updater.apply_update(progress=progress)
                               else "same")
             return self._json(job)
+        if parts == ["update", "rollback"] and m == "GET":
+            from . import updater
+            return self._json({"version": updater.rollback_info()})
+        if parts == ["update", "rollback"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first.")
+            from . import updater
+            try:
+                return self._json({"version": updater.rollback()})
+            except RuntimeError as e:
+                raise ApiError(str(e))
+        if parts == ["repair"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first.")
+            from . import repair
+            return self._json(a.start_job("repair", "", repair.run))
+        if parts == ["benchmark"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first.")
+            from . import diag
+            return self._json(a.start_job("benchmark", "", lambda progress: diag.format_benchmark(
+                diag.run_benchmark(a.resolve_model(False), progress))))
+        if parts == ["errorlog"] and m == "GET":
+            extra = [n for n in self._module_names()]
+            try:
+                extra += list(a.devices()[0]) + list(a.devices()[1])
+            except Exception:
+                pass
+            return self._json({"text": diag.error_log(extra)})
+        if parts == ["gpu"] and m == "GET":
+            from . import gpu
+            return self._json({"summary": gpu.status().get("summary", "")})
+        if parts == ["warmup"] and m == "POST":
+            return self._json({"started": a.warm_up()})
         if parts == ["backup"] and m == "POST":
             if not (a.settings.get("backup_dir") or "").strip():
                 raise ApiError("Choose a backup folder first.")
@@ -1064,6 +1118,8 @@ class Handler(BaseHTTPRequestHandler):
 
 # --------------------------------------------------------------------------- start
 def make_server(port=0):
+    from . import diag
+    diag.install()
     state = AppState()
     try:
         state.recovered = store.recover_interrupted()

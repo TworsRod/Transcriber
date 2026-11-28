@@ -24,3 +24,4 @@ my_notes.md
 .env
 *.pem
 *.key
+.previous/
