@@ -504,6 +504,10 @@ class AppState:
                      "and mark it with a star (⭐):\n" + "\n".join(f"- {t}" for t in flagged))
 
         def fn(progress):
+            if len(text.split()) < llm.MIN_NOTES_WORDS:  # too little to write notes from: a small model would make something up
+                if quiet:
+                    return ""
+                raise ApiError("There isn't enough in this recording to write notes from yet.")
             try:
                 llm.check_model(model)
             except llm.OllamaError:

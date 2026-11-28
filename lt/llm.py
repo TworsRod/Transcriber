@@ -23,7 +23,8 @@ TEMPLATES = {
 NOTES_PROMPT = """You are helping a university accountancy student turn a raw {kind} transcript into clean notes.
 
 Rules:
-- Use only what is in the transcript. Do not invent facts, numbers or standards.
+- Use only what is in the transcript. Do not invent facts, numbers, topics or standards, and never add anything the speakers did not say.
+- If the transcript has little of substance (greetings, small talk, a few words), write one short line saying so instead of notes.
 - Fix obvious speech-recognition mistakes only when the intended word is clear.
 - Output Markdown with these sections (skip a section if there is nothing for it):
 {sections}
@@ -39,7 +40,7 @@ Rules:
 
 ROLLING_PROMPT = """You are taking live notes in a lecture/meeting for a university student. Below is the latest few minutes of transcript.
 Write short Markdown bullet-point notes for just this part: key points, definitions, figures, and any tasks or deadlines.
-Use only what was said. Plain, short fragments like a student's own notes. No introduction or summary. At most 8 bullets.
+Use only what was said, never add topics that were not mentioned. If there is nothing of substance, write "Nothing of substance yet." Plain, short fragments like a student's own notes. No introduction or summary. At most 8 bullets.
 
 Transcript:
 {text}
@@ -91,7 +92,7 @@ def check_model(model):
 
 def generate(model, prompt, timeout=1800, on_token=None, max_tokens=None, should_cancel=None):
     """Ask the local AI. Streams, so words can show up as they're written."""
-    opts = {"temperature": 0.2, "num_ctx": 8192}
+    opts = {"temperature": 0.1, "num_ctx": 8192}
     if max_tokens:
         opts["num_predict"] = max_tokens
     # keep_alive: the model stays loaded between requests, so the next one starts at once
@@ -229,6 +230,7 @@ def suggest_terms(text, model, max_words=2500):
 
 
 RECAP_PROMPT = """The student zoned out for a moment in a {kind}. In at most 4 short bullets, say what was just covered in this part of the transcript. Plain words, no introduction.
+Use only what is in the transcript below. Never add topics or facts that were not said. If it is only greetings or small talk, say that in one short line.
 
 {text}
 """
@@ -241,7 +243,14 @@ Notes:
 """
 
 
+MIN_RECAP_WORDS = 20   # below this a small model starts inventing a topic, so don't ask it
+MIN_NOTES_WORDS = 30
+NOT_MUCH = "Not much has been said yet, so there's nothing to recap."
+
+
 def recap(text, model, kind="lecture"):
+    if len(text.split()) < MIN_RECAP_WORDS:
+        return NOT_MUCH
     return generate(model, RECAP_PROMPT.format(kind=kind, text=text), max_tokens=250)
 
 
@@ -283,7 +292,7 @@ def pull(model, progress=lambda m: None):
 
 CHAPTERS_PROMPT = """Below is a {kind} transcript with a time stamp at the start of each block.
 Split it into {lo} to {hi} chapters, one for each change of topic. For each chapter give its start time and a short plain title (2 to 6 words).
-Use only times that appear in the transcript. Output only lines in exactly this form, in time order:
+Use only times and topics that appear in the transcript. Output only lines in exactly this form, in time order:
 MM:SS | Title
 
 Transcript:
