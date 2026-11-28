@@ -12,7 +12,10 @@ from . import config
 
 BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 SEG_URL = f"{BASE}/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
-EMB_URL = f"{BASE}/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx"
+# 3D-Speaker ERes2Net: told apart 2 and 3 real/spliced voices correctly where the old WeSpeaker ResNet34 merged everyone into one
+EMB_NAME = "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
+EMB_URL = f"{BASE}/speaker-recongition-models/{EMB_NAME}"
+THRESHOLD = 0.65  # cluster cut-off. 0.5 to 0.7 gave the right speaker counts on the test clips; the old 0.6 with the old model gave one speaker
 MODEL_DIR = config.DATA_DIR / "models"
 
 
@@ -38,7 +41,7 @@ def _download(url, dest, progress):
 def ensure_models(progress=lambda m: None, model_dir=None):
     d = Path(model_dir) if model_dir else MODEL_DIR
     seg = d / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx"
-    emb = d / "wespeaker_en_voxceleb_resnet34_LM.onnx"
+    emb = d / EMB_NAME
     if not seg.exists():
         arc = d / "segmentation.tar.bz2"
         _download(SEG_URL, arc, progress)
@@ -68,7 +71,7 @@ def run_diarization(samples, seg_model, emb_model, num_speakers=None, progress=l
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=seg_model),
             num_threads=threads, provider="cpu"),
         embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=emb_model, num_threads=threads, provider="cpu"),
-        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=num_speakers or -1, threshold=0.6),
+        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=num_speakers or -1, threshold=THRESHOLD),
         min_duration_on=0.3, min_duration_off=0.5)
     if not cfg.validate():
         raise RuntimeError("The speaker models could not be loaded.")
@@ -84,23 +87,52 @@ def run_diarization(samples, seg_model, emb_model, num_speakers=None, progress=l
     return [(r.start, r.end, r.speaker) for r in result]
 
 
-def assign_speakers(segments, turns, prefix="Speaker"):
-    """Give each transcript segment the speaker who talks most during it.
-    Speakers are numbered in the order they first appear. Returns number of speakers."""
-    names = {}
+def _split_point(seg, overlaps):
+    """If two people clearly share one line (A then B, each at least 1 s and a quarter of it), the time to cut at; else None."""
+    big = [(spk, [(max(a, seg["t0"]), min(b, seg["t1"])) for a, b in iv]) for spk, iv in overlaps.items()]
+    big = [(spk, iv) for spk, iv in big if sum(b - a for a, b in iv) >= max(1.0, 0.25 * (seg["t1"] - seg["t0"]))]
+    if len(big) != 2:
+        return None
+    (_, a), (_, b) = sorted(big, key=lambda x: x[1][0][0])
+    if max(y for _, y in a) > min(x for x, _ in b):  # they overlap or alternate: keep one speaker
+        return None
+    return (max(y for _, y in a) + min(x for x, _ in b)) / 2
+
+
+def assign_speakers(segments, turns, prefix="Speaker", by_source=False):
+    """Give each transcript line the speaker who talks most during it (a line with a clean A-then-B change is cut in two).
+    Speakers are numbered in the order they first appear. With by_source, a voice heard on the microphone and the same
+    voice cluster heard on the computer's sound count as different people (you versus the call). Returns the number of speakers."""
+    names, out = {}, []
+
+    def name(spk, seg):
+        key = (spk, seg.get("source", "") if by_source else "")
+        if key not in names:
+            names[key] = f"{prefix} {len(names) + 1}"
+        return names[key]
     for seg in segments:
-        overlap = {}
+        overlap, spans = {}, {}
         for a, b, spk in turns:
             o = min(seg["t1"], b) - max(seg["t0"], a)
             if o > 0:
                 overlap[spk] = overlap.get(spk, 0.0) + o
+                spans.setdefault(spk, []).append((a, b))
         if not overlap:
             seg["speaker"] = ""
+            out.append(seg)
             continue
-        best = max(overlap, key=overlap.get)
-        if best not in names:
-            names[best] = f"{prefix} {len(names) + 1}"
-        seg["speaker"] = names[best]
+        cut = _split_point(seg, spans) if len(overlap) > 1 else None
+        words = seg["text"].split()
+        if cut is not None and len(words) >= 2:
+            k = min(max(round(len(words) * (cut - seg["t0"]) / max(seg["t1"] - seg["t0"], 0.01)), 1), len(words) - 1)
+            first = min(spans, key=lambda s: spans[s][0][0])
+            second = next(s for s in spans if s != first and sum(min(seg["t1"], b) - max(seg["t0"], a) for a, b in spans[s]) >= 1.0)
+            out.append({**seg, "t1": cut, "text": " ".join(words[:k]), "speaker": name(first, seg)})
+            out.append({**seg, "t0": cut, "text": " ".join(words[k:]), "speaker": name(second, seg)})
+            continue
+        seg["speaker"] = name(max(overlap, key=overlap.get), seg)
+        out.append(seg)
+    segments[:] = out
     return len(names)
 
 
@@ -112,7 +144,7 @@ def label_session(session, num_speakers=None, progress=lambda m: None):
     seg_model, emb_model = ensure_models(progress)
     samples = read_wav(session.audio_path)
     turns = run_diarization(samples, seg_model, emb_model, num_speakers, progress)
-    n = assign_speakers(session.segments, turns)
+    n = assign_speakers(session.segments, turns, by_source=bool(session.meta.get("multi_source")))
     session.meta["speakers_labelled"] = True
     session.save()
     return n

@@ -1,5 +1,14 @@
 [
   {
+    "v": "2.19.0",
+    "items": [
+      "Speaker labels are much better at telling people apart. Before, two people could be merged into one speaker.",
+      "A line where one person hands over to another is now split between them.",
+      "If you record both your microphone and the computer's sound, you and the call are kept as separate speakers.",
+      "To merge two speakers, rename one to the other's name. If people got merged, run Label speakers again and enter how many people spoke."
+    ]
+  },
+  {
     "v": "2.18.0",
     "items": [
       "Searching your notes is faster on big libraries. It uses a small search index kept next to your notes. Your notes stay the real copy, and the index rebuilds itself if it's ever lost."

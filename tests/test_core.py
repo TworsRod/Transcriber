@@ -546,3 +546,18 @@ def test_search_index_follows_the_files(tmp_path):
     assert len(index.search("lessee", tmp_path)) == 1  # second try works on the rebuilt file
     import shutil; shutil.rmtree(s.folder)
     assert index.search("lessee", tmp_path) == []  # a deleted note leaves no words behind
+
+
+def test_speaker_split_inside_a_line_and_mic_vs_computer():
+    from lt import diarize
+    segs = [{"t0": 0.0, "t1": 8.0, "text": "so that is the lease term and then yes I agree it starts today", "source": "Mic"}]
+    turns = [(0.0, 4.0, 0), (4.2, 8.0, 1)]  # two people inside one line: A then B
+    assert diarize.assign_speakers(segs, turns) == 2 and len(segs) == 2
+    assert segs[0]["speaker"] == "Speaker 1" and segs[1]["speaker"] == "Speaker 2"
+    assert " ".join(g["text"] for g in segs).split() == "so that is the lease term and then yes I agree it starts today".split()  # no word lost
+    assert segs[0]["t1"] <= segs[1]["t0"]
+    short = [{"t0": 0.0, "t1": 3.0, "text": "one two three four", "source": "Mic"}]  # a brief interruption doesn't cut a line
+    assert diarize.assign_speakers(short, [(0.0, 2.6, 0), (2.6, 3.0, 1)]) == 1 and len(short) == 1
+    two = [{"t0": 0, "t1": 3, "text": "hello", "source": "Mic"}, {"t0": 4, "t1": 7, "text": "hi there", "source": "Computer"}]
+    assert diarize.assign_speakers(two, [(0, 3, 0), (4, 7, 0)]) == 1   # same voice cluster, one source each
+    assert diarize.assign_speakers(two, [(0, 3, 0), (4, 7, 0)], by_source=True) == 2  # you versus the call

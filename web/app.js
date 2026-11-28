@@ -560,7 +560,7 @@ function paintPanel() {
   } else if (N.panel === "speakers") {
     el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="cnt">How many people spoke? (optional)</label><input id="cnt" type="text" inputmode="numeric" style="width:8rem" placeholder="Not sure"></div>
       <button class="btn btn-primary" id="do" type="button">Label speakers</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
-      <span class="hint">It listens to the saved audio and tags each line Speaker 1, Speaker 2 and so on. The first time it downloads about 35 MB. Giving the number makes it more accurate.</span></div>`;
+      <span class="hint">It listens to the saved audio and tags each line Speaker 1, Speaker 2 and so on. The first time it downloads about 35 MB. If two people got merged, run it again and enter how many people spoke.</span></div>`;
     $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/speakers`, { body: { count: $("#cnt").value.trim() } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
   } else if (N.panel === "polish") {
     const pick = ["base", "tiny"].includes(S.state.auto_model) ? "small" : "turbo";
@@ -642,7 +642,7 @@ function paintTranscript() {
   const d = N.data;
   const near = view.parentElement.scrollHeight - view.parentElement.scrollTop - view.parentElement.clientHeight < 160;
   let h = "";
-  if (d.speakers.length) h += `<div class="speaker-edit">${d.speakers.map((s) => `<span><label class="sr" for="sp-${esc(s)}">Rename ${esc(s)}</label><input id="sp-${esc(s)}" list="people" data-old="${esc(s)}" value="${esc(s)}"></span>`).join("")}<datalist id="people">${(d.people || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist><span class="hint">Rename a speaker, then press Enter. Names are remembered for this module.</span></div>`;
+  if (d.speakers.length) h += `<div class="speaker-edit">${d.speakers.map((s) => `<span><label class="sr" for="sp-${esc(s)}">Rename ${esc(s)}</label><input id="sp-${esc(s)}" list="people" data-old="${esc(s)}" value="${esc(s)}"></span>`).join("")}<datalist id="people">${(d.people || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist><span class="hint">Rename a speaker, then press Enter. Type another speaker's name to merge the two. Names are remembered for this module.</span></div>`;
   if (!d.live && d.segments.length && !d.meta.timeless) h += `<p class="hint">Misheard a word? Double-click the line to fix it. The app remembers the fix for this module.</p>`;
   const first = !d.live && d.segments.length > 300 ? 300 : d.segments.length;  // a very long lecture opens at once; the rest follows
   h += `<div class="transcript ${d.has_audio ? "has-audio" : ""}" id="tr">${d.segments.slice(0, first).map((g, i) => lineHtml(g, i, d)).join("")}`;
