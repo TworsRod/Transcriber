@@ -854,7 +854,11 @@ def make_server(port=0):
             pass  # only a speed-up: searching falls back to the slow way
     threading.Thread(target=warm_index, daemon=True).start()
     handler = type("BoundHandler", (Handler,), {"app": state})
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    class Quiet(ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):  # the browser closing a request is normal
+                super().handle_error(request, client_address)
+    httpd = Quiet(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     return httpd, state
 

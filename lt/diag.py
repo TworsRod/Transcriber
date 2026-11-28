@@ -52,6 +52,10 @@ def install():
 
 def scrub(text, extra=()):
     """Remove anything that could identify the person or their computer."""
+    text = re.sub(r'File "[^"]*?([\\/](?:lt|tools|tests)[\\/][^"]+)"', r'File "<app>\1"', text)  # where the app is installed
+    text = re.sub(r'File "[^"]*?([\\/]Lib[\\/][^"]+)"', r'File "<python>\1"', text)
+    for folder, tag in ((config.APP_DIR, "<app>"), (Path.home(), "<home>")):
+        text = text.replace(str(folder), tag)
     for word in {getpass.getuser(), socket.gethostname(), Path.home().name, *extra}:
         if word and len(word) > 2:
             text = re.sub(re.escape(word), "<name>", text, flags=re.I)

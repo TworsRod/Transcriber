@@ -1,10 +1,23 @@
 """Audio helpers: finding devices, cutting speech into chunks, WAV files, playback."""
 import os
+import sys
 import wave
 
 import numpy as np
 
 from .config import SAMPLE_RATE
+
+
+def com_init():
+    """Windows audio needs COM switched on in every thread that uses it. The web server answers each request on a new thread,
+    so without this, listing devices fails with error 0x800401f0 and 'Computer audio' records nothing."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.ole32.CoInitializeEx(None, 0)  # 0 = multithreaded; a repeat call or a different mode is harmless
+    except Exception:
+        pass
 
 
 def import_soundcard():
@@ -14,6 +27,7 @@ def import_soundcard():
 
 def list_sources():
     """Return (computer_audio_sources, microphones) as {label: soundcard device}."""
+    com_init()
     sc = import_soundcard()
     computer, mics = {}, {}
     try:  # Windows can record its own speakers ('loopback') with no extra software
@@ -25,8 +39,8 @@ def list_sources():
             pass
         for spk in speakers:
             computer[f"{spk.name} (computer audio)"] = sc.get_microphone(spk.name, include_loopback=True)
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"Couldn't list computer audio devices: {e}", file=sys.stderr)  # goes to the shareable log
     mic_list = list(sc.all_microphones(include_loopback=False))
     try:
         default_mic = sc.default_microphone().name
@@ -39,6 +53,18 @@ def list_sources():
         if "blackhole" in name.lower() or "loopback" in name.lower():
             computer[f"{name} (computer audio)"] = m
     return computer, mics
+
+
+def moved_output(dev):
+    """If Windows now plays through a different speaker than the one being recorded, return the loopback device for it."""
+    try:
+        sc = import_soundcard()
+        name = sc.default_speaker().name
+        if name != dev.name:
+            return sc.get_microphone(name, include_loopback=True)
+    except Exception:
+        pass
+    return None
 
 
 class Segmenter:
