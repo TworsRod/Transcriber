@@ -11,9 +11,9 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from lt import audio, config, diarize, exporters, llm, projects, rag, store, updater
+from lt import audio, config, diarize, exporters, llm, projects, rag, store, trash, updater
 from lt.engine import LANGUAGES, NO_TRANSLATE_MODELS, WHISPER_MODELS, Engine
 from lt.importer import import_file
 
@@ -74,11 +74,12 @@ class SegmentText(tk.Text):
         if follow:
             self.see("end")
 
-    def add(self, tag_id, seg, who, follow=True):
+    def add(self, tag_id, seg, who, follow=True, timed=True):
         tag = f"s{tag_id}"
         self.config(state="normal")
         self._clear_interim_text()
-        self.insert("end", f"[{store.fmt_time(seg['t0'])}] ", ("time", tag))
+        if timed:
+            self.insert("end", f"[{store.fmt_time(seg['t0'])}] ", ("time", tag))
         if who:
             self.insert("end", f"{who}: ", ("spk", tag))
         self.insert("end", seg["text"] + "\n\n", (tag,))
@@ -93,7 +94,7 @@ class SegmentText(tk.Text):
     def render(self, session):
         self.clear()
         for i, seg in enumerate(session.segments):
-            self.add(i, seg, session.who(seg), follow=False)
+            self.add(i, seg, session.who(seg), follow=False, timed=session.timed)
         self.see("1.0")
 
     def highlight(self, idx, scroll=True):
@@ -204,6 +205,8 @@ class App(tk.Tk):
         bottom.pack(side="bottom", fill="x")
         ttk.Label(bottom, textvariable=self.status, foreground="#555").pack(side="left", padx=8, pady=3)
         ttk.Button(bottom, text="Check for updates", command=self.check_update_manual).pack(side="right", padx=8)
+        ttk.Button(bottom, text="Open data folder", command=lambda: open_folder(self._data_dir())).pack(side="right", padx=4)
+        ttk.Button(bottom, text="Where is my data?", command=self.show_data_locations).pack(side="right", padx=4)
 
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True, padx=6, pady=6)
@@ -315,6 +318,11 @@ class App(tk.Tk):
             self.tree.column(col, width=w, anchor="w")
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self.on_tree_select())
+        lrow = ttk.Frame(left)
+        lrow.pack(fill="x", pady=4)
+        ttk.Button(lrow, text="Add recording...", command=lambda: self.import_file_dialog(ask_module=True)).pack(side="left")
+        ttk.Button(lrow, text="Add transcript...", command=self.import_transcript_dialog).pack(side="left", padx=4)
+        ttk.Button(lrow, text="Delete", command=self.delete_session).pack(side="left")
 
         self.hits_label = ttk.Label(left, text="")
         self.hits_label.pack(anchor="w", pady=(6, 0))
@@ -343,7 +351,6 @@ class App(tk.Tk):
         self.inc_transcript = tk.BooleanVar(value=True)
         ttk.Checkbutton(tb2, text="include transcript", variable=self.inc_transcript).pack(side="left", padx=6)
         ttk.Button(tb2, text="Open folder", command=self.open_session_folder).pack(side="left", padx=(12, 2))
-        ttk.Button(tb2, text="Delete", command=self.delete_session).pack(side="left", padx=2)
 
         tb3 = ttk.Frame(right)
         tb3.pack(fill="x", pady=2)
@@ -673,19 +680,28 @@ class App(tk.Tk):
         self.nb.select(self.lib_tab)
 
     # ------------------------------------------------------------ import
-    def import_file_dialog(self):
+    def import_file_dialog(self, ask_module=False):
+        if self.busy:
+            messagebox.showinfo("Busy", "Wait for the current recording or import to finish first.")
+            return
         path = filedialog.askopenfilename(
             title="Choose a recording",
             filetypes=[("Audio / video", "*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.wma *.mp4 *.mov *.mkv *.webm *.avi"),
                        ("All files", "*.*")])
         if not path:
             return
+        module = self.module_var.get().strip()
+        if ask_module:
+            answer = simpledialog.askstring("Module", "Which module is this for? (optional, e.g. ACC201)", initialvalue=module, parent=self)
+            if answer is None:
+                return
+            module = answer.strip()
         model = self.model_cb.get()
         translate = self.translate_en.get()
         if translate and model in NO_TRANSLATE_MODELS:
             model = "small"
         stem = os.path.splitext(os.path.basename(path))[0]
-        sess = store.Session.create(module=self.module_var.get().strip(), title=stem, source="import")
+        sess = store.Session.create(module=module, title=stem, source="import")
         self.rec = sess
         self.importing, self.cancel_import = True, False
         self._set_busy(True)
@@ -747,7 +763,7 @@ class App(tk.Tk):
         for s in self.sessions:
             self.tree.insert("", "end", iid=s.folder.name,
                              values=(s.meta.get("created", "")[:16].replace("T", " "),
-                                     s.meta.get("module", ""), store.fmt_time(s.meta.get("duration", 0))))
+                                     s.meta.get("module", ""), store.fmt_time(s.meta.get("duration", 0)) if s.timed else "text"))
         if select is not None:
             self.select_session(select)
         elif self.cur and self.cur.folder.name in self.tree.get_children():
@@ -847,18 +863,68 @@ class App(tk.Tk):
         self.refresh_library()
         self.say("Details saved.")
 
+    def import_transcript_dialog(self):
+        path = filedialog.askopenfilename(
+            title="Choose a transcript or notes file",
+            filetypes=[("Text / Word / PDF", "*.txt *.md *.docx *.pdf"), ("All files", "*.*")])
+        if not path:
+            return
+        module = simpledialog.askstring("Module", "Which module is this for? (optional, e.g. ACC201)",
+                                        initialvalue=self.module_var.get().strip(), parent=self)
+        if module is None:
+            return
+        stem = os.path.splitext(os.path.basename(path))[0]
+
+        def go():
+            try:
+                paras = projects.text_paragraphs(path)
+                if not paras:
+                    raise ValueError("No text found in that file (scanned PDFs that are just pictures can't be read).")
+                sess = store.Session.create(module=module.strip(), title=stem, source="text")
+                sess.add_text_import(paras)
+                self.say(f"Added '{stem}' ({len(paras)} paragraphs). It has no audio or timestamps.")
+                self.ui(lambda: self.refresh_library(select=sess))
+            except Exception as e:
+                self.say(f"Couldn't add that file: {e}")
+        threading.Thread(target=go, daemon=True).start()
+
     def delete_session(self):
         if not self.cur:
+            messagebox.showinfo("Nothing selected", "Click a session in the list first.")
             return
-        if not messagebox.askyesno("Delete", f"Delete this session and its audio/notes forever?\n\n{self.cur.label}"):
+        if self.busy and self.rec is not None and self.rec.folder == self.cur.folder:
+            messagebox.showinfo("In use", "This session is still being recorded. Press Stop first.")
+            return
+        bin_name = "Recycle Bin" if sys.platform.startswith("win") else "Trash"
+        if not messagebox.askyesno("Delete session",
+                                   f"Move this session to the {bin_name}?\nYou can restore it from there if you change your mind.\n\n{self.cur.label}"):
             return
         self.player.stop()
-        shutil.rmtree(self.cur.folder, ignore_errors=True)
+        folder = self.cur.folder
+        if trash.move_to_trash(folder):
+            self.say(f"Moved to the {bin_name}.")
+        elif messagebox.askyesno("Can't use the " + bin_name,
+                                 f"The {bin_name} isn't available here. Delete this session permanently instead? This can't be undone."):
+            trash.delete_forever(folder)
+            self.say("Deleted.")
+        else:
+            return
         self.cur = None
         self.view.clear()
         for w in (self.notes_text, self.livenotes_view, self.trans_text):
             set_text(w, "")
         self.refresh_library()
+
+    def _data_dir(self):
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        return config.DATA_DIR
+
+    def show_data_locations(self):
+        lines = [f"{what}:\n    {path}" for what, path in config.where_is_everything()]
+        lines.append("\nInside the first folder: one folder per session (audio.wav, transcript, notes, translations), "
+                     "'projects' (your course materials), 'models' (speaker-label models) and settings.json. "
+                     "Nothing is stored online.")
+        messagebox.showinfo("Where is my data?", "\n\n".join(lines))
 
     def open_session_folder(self):
         open_folder(self.cur.folder if self.cur else config.DATA_DIR)
@@ -876,7 +942,7 @@ class App(tk.Tk):
         self.hits_label.config(text=f"{len(res)} match(es) for '{q}' - click one to open it")
         for s, i, text in res:
             snippet = text if len(text) < 90 else text[:87] + "..."
-            self.hits.insert("end", f"{s.meta.get('created', '')[:10]} {s.meta.get('module', '')} [{store.fmt_time(s.segments[i]['t0'])}] {snippet}")
+            self.hits.insert("end", f"{s.meta.get('created', '')[:10]} {s.meta.get('module', '')} {('[' + store.fmt_time(s.segments[i]['t0']) + '] ') if s.timed else ''}{snippet}")
             self.hit_list.append((s, i))
 
     def clear_search(self):

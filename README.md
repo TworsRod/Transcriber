@@ -80,6 +80,20 @@ Windows needs nothing extra. The microphone works on both (allow microphone acce
 
 **Updating:** if the app shows "A new version is available", press **Update now**, then close and reopen the app. Your recordings are never touched. (Updates need the project page on GitHub to be public. If it's private, download the ZIP again instead.)
 
+## Where is my data?
+Click **Where is my data?** or **Open data folder** at the bottom of the app. Everything stays on your computer:
+
+| What | Windows | Mac |
+|---|---|---|
+| Recordings, transcripts, notes, translations, course materials, settings, speaker-label models | `C:\Users\<you>\TranscribeNotes` | `/Users/<you>/TranscribeNotes` |
+| Speech-recognition models (downloaded once) | `C:\Users\<you>\.cache\huggingface\hub` | `/Users/<you>/.cache/huggingface/hub` |
+| Notes AI models (Ollama) | `C:\Users\<you>\.ollama\models` | `/Users/<you>/.ollama/models` |
+| The app itself | the folder you extracted | the folder you unzipped |
+
+Inside `TranscribeNotes`: one folder per session (named by date and module) holding `audio.wav`, `transcript.txt`, `segments.json`, `notes.md` and any translations; a `projects` folder with your course materials per module; `models` (speaker labels) and `settings.json`. To back everything up, copy the `TranscribeNotes` folder.
+
+**Adding and deleting in the Library:** **Add recording...** transcribes an audio/video file into the library (and asks which module it belongs to). **Add transcript...** adds an existing transcript or notes file (.txt, .md, .docx, .pdf): it has no audio or timestamps, but you can still search it, make notes, translate, export and ask questions about it. **Delete** moves the session to the Recycle Bin (Windows) or Trash (Mac), so you can restore it from there. To change a session's title or module, edit the boxes above the transcript and press **Save details**.
+
 ## If something goes wrong
 - *No computer audio option on Mac:* BlackHole isn't installed, or restart the app after installing.
 - *"Ollama isn't running":* open the Ollama app and try again.

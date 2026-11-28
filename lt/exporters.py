@@ -43,7 +43,8 @@ def _header_lines(session):
     bits = [created]
     if m.get("module"):
         bits.append(m["module"])
-    bits.append(f"Length {fmt_time(m.get('duration', 0))}")
+    if not m.get("timeless"):
+        bits.append(f"Length {fmt_time(m.get('duration', 0))}")
     return " · ".join(b for b in bits if b)
 
 
@@ -55,7 +56,7 @@ def transcript_lines(session):
     out = []
     for seg in session.segments:
         who = session.who(seg)
-        out.append((fmt_time(seg["t0"]), who, seg["text"]))
+        out.append((fmt_time(seg["t0"]) if session.timed else "", who, seg["text"]))
     return out
 
 
@@ -66,7 +67,7 @@ def to_markdown(session, notes="", include_transcript=True):
     if include_transcript and session.segments:
         lines += ["## Transcript", ""]
         for t, who, text in transcript_lines(session):
-            lines.append(f"**[{t}]** " + (f"**{who}:** " if who else "") + text)
+            lines.append((f"**[{t}]** " if t else "") + (f"**{who}:** " if who else "") + text)
             lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -97,8 +98,8 @@ def to_docx(session, path, notes="", include_transcript=True):
         doc.add_heading("Transcript", 1)
         for t, who, text in transcript_lines(session):
             p = doc.add_paragraph()
-            r = p.add_run(f"[{t}] ")
-            r.bold = True
+            if t:
+                p.add_run(f"[{t}] ").bold = True
             if who:
                 p.add_run(f"{who}: ").bold = True
             p.add_run(text)
@@ -146,7 +147,8 @@ def to_pdf(session, path, notes="", include_transcript=True):
         story += [Spacer(1, 8), Paragraph("Transcript", styles["Heading1"])]
         for t, who, text in transcript_lines(session):
             who_txt = f"<b>{escape(who)}:</b> " if who else ""
-            story.append(Paragraph(f"<b>[{t}]</b> {who_txt}{escape(text)}", styles["Normal"]))
+            stamp = f"<b>[{t}]</b> " if t else ""
+            story.append(Paragraph(f"{stamp}{who_txt}{escape(text)}", styles["Normal"]))
             story.append(Spacer(1, 4))
     doc.build(story)
 

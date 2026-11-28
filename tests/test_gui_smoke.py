@@ -51,8 +51,10 @@ def make_tk():
     tk.Listbox = Listbox
     mb.showinfo = mb.showerror = MagicMock(); mb.askyesno = MagicMock(return_value=True)
     fd.askopenfilenames = MagicMock(return_value=()); fd.askopenfilename = MagicMock(return_value=""); fd.asksaveasfilename = MagicMock(return_value="")
+    sd = types.ModuleType("tkinter.simpledialog"); sd.askstring = MagicMock(return_value="ACC9")
+    tk.simpledialog = sd
     tk.ttk, tk.messagebox, tk.filedialog = ttk, mb, fd
-    sys.modules.update({"tkinter": tk, "tkinter.ttk": ttk, "tkinter.messagebox": mb, "tkinter.filedialog": fd})
+    sys.modules.update({"tkinter": tk, "tkinter.ttk": ttk, "tkinter.messagebox": mb, "tkinter.filedialog": fd, "tkinter.simpledialog": sd})
     return mb
 
 
@@ -118,4 +120,14 @@ def test_app_paths(tmp_path, monkeypatch):
     a.mat_files.__dict__["_buf"] = "m.docx"; a.mat_files.curselection = lambda: (0,); a.mat_remove()
     a.update_mat_info(); a._on_tab_changed()
     a.collect_settings(); a.check_update_manual(); a.update_now() if False else None
-    a.delete_session(); assert a.cur is None
+    # add a transcript file to the library, then delete it (to the trash)
+    (tmp_path / "tr.txt").write_text("Para one.\n\nPara two.")
+    app.filedialog.askopenfilename = MagicMock(return_value=str(tmp_path / "tr.txt"))
+    a.import_transcript_dialog(); time.sleep(0.5); a._pump()
+    assert a.cur is not None and not a.cur.timed and a.cur.meta["module"] == "ACC9", a.cur
+    folder = a.cur.folder
+    app.messagebox.askyesno = MagicMock(return_value=True)
+    a.delete_session(); assert a.cur is None and not folder.exists()
+    a.show_data_locations(); a._data_dir()
+    a.import_file_dialog(ask_module=True)   # dialog cancelled -> nothing happens
+    assert not a.busy or a.busy

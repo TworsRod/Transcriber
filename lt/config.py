@@ -47,3 +47,14 @@ def save_settings(s):
         SETTINGS_FILE.write_text(json.dumps(s, indent=2), encoding="utf-8")
     except OSError:
         pass
+
+
+def where_is_everything():
+    """Plain-language list of where this app keeps things."""
+    home = Path.home()
+    return [
+        ("Recordings, transcripts, notes, course materials, speaker models, settings", DATA_DIR),
+        ("Speech-recognition models (downloaded once)", home / ".cache" / "huggingface" / "hub"),
+        ("Notes AI models (Ollama)", home / ".ollama" / "models"),
+        ("The app itself", APP_DIR),
+    ]

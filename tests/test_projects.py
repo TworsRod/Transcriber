@@ -63,3 +63,34 @@ def test_ai_terms_and_notes_terms(monkeypatch):
     assert "IFRS 16, ROU" in seen[0]
     llm.make_notes("hello world", "m")
     assert "Course terms" not in seen[1]
+
+
+def test_text_import_and_trash(tmp_path):
+    from lt import trash
+    (tmp_path / "tr.txt").write_text("First para here.\n\nSecond para here.\n\nThird.")
+    paras = projects.text_paragraphs(tmp_path / "tr.txt")
+    assert paras == ["First para here.", "Second para here.", "Third."]
+    s = store.Session.create("ACC", "imported", source="text", root=tmp_path)
+    s.add_text_import(paras)
+    s2 = store.Session.load(s.folder)
+    assert not s2.timed and len(s2.segments) == 3 and s2.plain_text(with_time=True).startswith("First para")
+    from lt import exporters
+    md = exporters.to_markdown(s2, "", True)
+    assert "**[" not in md and "First para here." in md
+    exporters.export(s2, tmp_path / "t.docx", "", True); exporters.export(s2, tmp_path / "t.pdf", "", True)
+    assert store.search("second", [s2])
+    # trash: real send2trash on this machine; failure path returns False without deleting
+    assert trash.move_to_trash(s.folder) is True and not s.folder.exists()
+    keep = tmp_path / "keep"; keep.mkdir()
+    import lt.trash as T
+    import builtins
+    real = builtins.__import__
+    def fake(name, *a, **k):
+        if name == "send2trash": raise ImportError
+        return real(name, *a, **k)
+    builtins.__import__ = fake
+    try:
+        assert T.move_to_trash(keep) is False and keep.exists()
+    finally:
+        builtins.__import__ = real
+    assert T.delete_forever(keep) and not keep.exists()
