@@ -1,6 +1,8 @@
 """Live transcription: listens to one or more sources, saves audio, writes timestamped segments."""
+import difflib
 import os
 import queue
+import re
 import threading
 import time
 from pathlib import Path
@@ -37,13 +39,14 @@ def resolve_model(name):
 
 
 _model_lock = threading.Lock()
-_model_cache = {"name": None, "model": None}
+_model_cache = {"name": None, "model": None, "used": 0.0}
 
 
 def load_model(name, progress=lambda m: None):
     """Load the speech model once and keep it, so the second recording starts instantly."""
     name = resolve_model(name)
     with _model_lock:
+        _model_cache["used"] = time.time()
         if _model_cache["name"] == name and _model_cache["model"] is not None:
             return _model_cache["model"]
         progress(f"Getting the speech model ready ({name})... the first time it downloads.")
@@ -57,6 +60,17 @@ def load_model(name, progress=lambda m: None):
             _model_cache["model"] = WhisperModel(name, **opts)  # first time only: download once
         _model_cache["name"] = name
         return _model_cache["model"]
+
+
+def unload_if_idle(minutes=15):
+    """Give the memory back when the app has been idle for a while. The next recording reloads it from disk."""
+    with _model_lock:
+        if _model_cache["model"] is not None and time.time() - _model_cache["used"] > minutes * 60:
+            _model_cache["model"], _model_cache["name"] = None, None
+            import gc
+            gc.collect()
+            return True
+    return False
 
 
 def model_downloaded(name):
@@ -90,6 +104,10 @@ def prepare_chunk(chunk, reduce_noise=False):
     return chunk
 
 
+def _norm(t):
+    return " ".join(re.findall(r"[a-z0-9']+", t.lower()))
+
+
 def benchmark(model, seconds=8):
     """How many times faster than real time this computer runs the model (higher is better)."""
     noise = (np.random.default_rng(1).standard_normal(SAMPLE_RATE * seconds) * 0.05).astype(np.float32)
@@ -109,6 +127,7 @@ class Engine:
         self.on_status = on_status
         self.on_level = on_level      # (label, loudness 0..1), a few times a second
         self.peaks = {}
+        self._last_level = 0.0
         self.warned_silent = False
         self.t_start = 0.0
         self.on_partial = on_partial  # (label, text): the words heard so far, before the sentence is final
@@ -157,6 +176,7 @@ class Engine:
         self.glossary = (glossary or "").strip()
 
     def stop(self):
+        _model_cache["used"] = time.time()
         self.stop_flag.set()
         for t in self.threads:
             t.join(timeout=15)
@@ -173,9 +193,9 @@ class Engine:
         last_len = 0
         last_flush = time.time()
         try:
-            with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=SAMPLE_RATE // 4) as rec:
+            with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=SAMPLE_RATE // 8) as rec:
                 while not self.stop_flag.is_set():
-                    data = rec.record(numframes=SAMPLE_RATE // 4)
+                    data = rec.record(numframes=SAMPLE_RATE // 8)
                     block = np.asarray(data, dtype=np.float32).reshape(-1)
                     audio.write_block(writer, block)
                     self._level(label, block)
@@ -213,11 +233,27 @@ class Engine:
     def _level(self, label, block):
         rms = float(np.sqrt(np.mean(block ** 2))) if len(block) else 0.0
         self.peaks[label] = max(self.peaks.get(label, 0.0), rms)
-        if self.on_level:
+        now = time.time()
+        if self.on_level and now - self._last_level > 0.2:  # 5 meter updates a second is plenty
+            self._last_level = now
             self.on_level(label, min(1.0, rms * 8))
         if not self.warned_silent and time.time() - self.t_start > 10 and self.peaks and max(self.peaks.values()) < self.SILENT:
             self.warned_silent = True  # only if every source is silent, so an idle Zoom track doesn't nag
             self.on_status("No sound heard yet. Check the right microphone is chosen and not muted.")
+
+    def is_echo(self, label, start, end, text):
+        """With microphone + computer audio, the mic also hears the speakers. Skip a line that
+        repeats what the other source just produced."""
+        if len(self.parts) < 2:
+            return False
+        a = _norm(text)
+        for g in list(self.session.segments)[-12:]:
+            if g.get("source") == label or g["t1"] < start - 4 or g["t0"] > end + 4:
+                continue
+            b = _norm(g["text"])
+            if a and b and difflib.SequenceMatcher(None, a, b).ratio() >= 0.8:
+                return True
+        return False
 
     def _prompt(self, label):
         return " ".join(p for p in (self.glossary, self.last_text.get(label, "")) if p) or None
@@ -267,15 +303,19 @@ class Engine:
                 continue
             try:
                 chunk = prepare_chunk(chunk, self.reduce_noise)
+                # if the computer falls behind, listen a little less carefully until it catches up
+                beam = 5 if self.chunks.qsize() < 2 else 1
                 segments, _ = self.model.transcribe(
                     chunk, language=self.language,
                     task="translate" if self.translate else "transcribe",
-                    vad_filter=True, beam_size=5, initial_prompt=self._prompt(label),
+                    vad_filter=True, beam_size=beam, initial_prompt=self._prompt(label),
                     condition_on_previous_text=False)
                 text = self.fix(" ".join(s.text.strip() for s in segments).strip())
+                end = start + len(chunk) / SAMPLE_RATE
+                if text and self.is_echo(label, start, end, text):
+                    continue  # the microphone heard the speakers: this line is already there from the other source
                 if text:
                     self.last_text[label] = text[-200:]
-                    end = start + len(chunk) / SAMPLE_RATE
                     idx = self.session.add_segment(start, end, text, source=label)
                     self.on_segment(idx, self.session.segments[idx])
                 elif self.on_partial:
