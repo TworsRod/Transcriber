@@ -41,6 +41,7 @@ DEFAULT_SETTINGS = {
     "ui_contrast": False,
     "ui_theme": "auto",
     "check_updates": True,
+    "use_gpu": "auto",
 }
 
 

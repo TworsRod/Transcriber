@@ -117,6 +117,9 @@ function onJob(j) {
   }
   if (j.done) {
     if (j.error) fail(new Error(j.error));
+    if (j.kind === "benchmark" && !j.error && S.onBenchmark) S.onBenchmark(j.result);
+    if (j.kind === "benchmark" && j.error && S.onBenchmark) S.onBenchmark("The benchmark didn't finish: " + j.error);
+    if (j.kind === "repair") { if (S.onRepair) S.onRepair(); if (!j.error) toast(j.result, "info", 12000); }
     if (j.kind === "update" && !j.error) toast(j.result === "updated" ? "Updated. Close this window and open Live Transcriber again to use the new version." : "You already have the latest version.", "info", 12000);
     if (N && j.session === N.id) { N.streaming = false; reloadNote().then(paintAll); }
     if (j.kind === "pull" && !j.error) { toast(`${j.result} is ready and now used for notes.`, "info", 8000); loadState(); }
@@ -199,6 +202,7 @@ function route(force) {
 
 /* ---------- home */
 function homeView() {
+  if (!S.lastWarm || Date.now() - S.lastWarm > 600000) { S.lastWarm = Date.now(); api("/api/warmup", { body: {} }).catch(() => {}); }  // load the models in the background so Record starts at once
   const st = S.state || { settings: {} };
   const s = st.settings;
   const rec = !!S.recordingId;
@@ -650,11 +654,18 @@ function settingsView() {
   </section>
   <section class="section"><h2>Test my setup</h2><p>Checks your microphone, computer audio, the notes AI and speed. Speak while it runs.</p>
     <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul></section>
+  <section class="section"><h2>Speed and fixes</h2>
+    <div class="field"><label for="use_gpu">Graphics card</label>${sel("use_gpu", [["auto", "Use my NVIDIA card if it works"], ["off", "Always use the processor"]], s.use_gpu || "auto")}<span class="hint" id="gpu-sum"></span></div>
+    <div class="row"><button class="btn" id="bench" type="button">Run benchmark</button><span class="hint">Times the speech model with generated noise. It never uses your recordings or notes.</span></div>
+    <textarea class="input" id="share-out" rows="6" readonly hidden aria-label="Result to share"></textarea>
+    <div class="row"><button class="btn" id="copy-out" type="button" hidden>Copy result</button></div>
+    <div class="row"><button class="btn" id="copy-log" type="button">Copy error log</button><span class="hint">Names, folders and device names are removed first. Safe to paste into a message.</span></div>
+    <div class="row"><button class="btn" id="repair" type="button">Repair the app</button><span class="hint">Reinstalls the app's parts if something stopped working. Your recordings and notes aren't touched. Needs internet.</span></div></section>
   <section class="section"><h2>Privacy and storage</h2><p>Everything is stored on this computer only. Nothing is uploaded.</p><div class="kv" id="usage"><span>Loading...</span></div>
     <div class="row"><button class="btn" id="del-old" type="button">Delete audio older than 30 days</button><span class="hint">Keeps transcripts and notes.</span></div>
     <div class="row"><label class="sr" for="wipe-word">Type DELETE to confirm</label><input class="input" id="wipe-word" style="max-width:12rem" placeholder="Type DELETE"><button class="btn btn-danger" id="wipe" type="button">Delete all notes and recordings</button></div>
     <span class="hint">This can't be undone. Settings and downloaded models stay.</span></section>
-  <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><label class="check"><input type="checkbox" id="check_updates" ${s.check_updates !== false ? "checked" : ""}><span>Look for updates when the app opens<small>This is the only time the app contacts the internet by itself. It asks GitHub for the version number and sends nothing about you.</small></span></label><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div></section>
+  <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><label class="check"><input type="checkbox" id="check_updates" ${s.check_updates !== false ? "checked" : ""}><span>Look for updates when the app opens<small>This is the only time the app contacts the internet by itself. It asks GitHub for the version number and sends nothing about you.</small></span></label><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div><div class="row" id="rb-row" hidden><button class="btn" id="rb" type="button">Go back to the previous version</button><span class="hint" id="rb-msg"></span></div></section>
   <section class="section"><h2>Your data</h2><p>Everything stays on this computer. No accounts, no ads, no fees, no tracking.</p>
     <div class="kv">${st.where.map(([l, p]) => `<b>${esc(l)}</b><span>${esc(p)}</span>`).join("")}</div>
     <div class="row"><button class="btn" id="open-data" type="button">Open the notes folder</button></div></section>
@@ -691,6 +702,18 @@ function settingsView() {
   $("#quit").onclick = () => api("/api/quit", { body: {} }).then(() => { document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Live Transcriber has quit. You can close this window.</p>`; }).catch(fail);
   $("#chk").onclick = async () => { $("#upd-msg").textContent = "Checking..."; try { const r = await api("/api/update/check", { body: {} }); S.state.update = r.newer ? r.version : null; paintBanner(); $("#upd-msg").textContent = r.newer ? `Version ${r.version} is ready.` : "You're up to date."; $("#upd2").hidden = !r.newer; } catch (e) { $("#upd-msg").textContent = e.message; } };
   $("#upd2").onclick = applyUpdate;
+  api("/api/gpu").then((g) => { $("#gpu-sum").textContent = g.summary; }).catch(() => {});
+  const shown = (text) => { const o = $("#share-out"); o.value = text; o.hidden = false; $("#copy-out").hidden = false; };
+  const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast("Copied. Paste it into a message.", "info", 3000); } catch { toast("Couldn't copy. Select the text and copy it yourself.", "error"); } };
+  save("use_gpu", (el) => el.value);
+  $("#bench").onclick = () => { $("#bench").disabled = true; api("/api/benchmark", { body: {} }).catch((e) => { fail(e); $("#bench").disabled = false; }); };
+  S.onBenchmark = (text) => { $("#bench").disabled = false; shown(text); };
+  $("#copy-out").onclick = () => copy($("#share-out").value);
+  $("#copy-log").onclick = async () => { try { const r = await api("/api/errorlog"); shown(r.text); copy(r.text); } catch (e) { fail(e); } };
+  $("#repair").onclick = () => { $("#repair").disabled = true; api("/api/repair", { body: {} }).catch((e) => { fail(e); $("#repair").disabled = false; }); };
+  S.onRepair = () => { const b = $("#repair"); if (b) b.disabled = false; };
+  api("/api/update/rollback").then((r) => { if (r.version) { $("#rb-row").hidden = false; $("#rb").textContent = `Go back to version ${r.version}`; } }).catch(() => {});
+  $("#rb").onclick = () => api("/api/update/rollback", { body: {} }).then((r) => { $("#rb-msg").textContent = `Went back to ${r.version}. Close this window and open Live Transcriber again.`; $("#rb").disabled = true; }).catch(fail);
 }
 
 /* ---------- keyboard shortcuts: Alt+R record/stop, Alt+F flag, Alt+N your notes, Alt+/ search (Option on a Mac) */

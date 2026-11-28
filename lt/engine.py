@@ -39,7 +39,11 @@ def resolve_model(name):
 
 
 _model_lock = threading.Lock()
-_model_cache = {"name": None, "model": None, "used": 0.0}
+_model_cache = {"name": None, "model": None, "used": 0.0, "device": "cpu"}
+
+
+def current_device():
+    return _model_cache["device"]
 
 
 def load_model(name, progress=lambda m: None):
@@ -54,10 +58,19 @@ def load_model(name, progress=lambda m: None):
         from faster_whisper import WhisperModel
         _model_cache["model"] = None  # free the old one before loading the new one
         opts = dict(device="cpu", compute_type="int8", cpu_threads=min(8, os.cpu_count() or 4))
-        try:  # already downloaded: load it without touching the internet at all
-            _model_cache["model"] = WhisperModel(name, local_files_only=True, **opts)
-        except Exception:
-            _model_cache["model"] = WhisperModel(name, **opts)  # first time only: download once
+        _model_cache["device"] = "cpu"
+        from . import config as _cfg, gpu
+        if _cfg.load_settings().get("use_gpu", "auto") == "auto" and model_downloaded(name) and gpu.status(name).get("ok"):
+            try:  # proven by a separate test run; if it still fails, quietly carry on with the processor
+                _model_cache["model"] = WhisperModel(name, local_files_only=True, device="cuda", compute_type="float16")
+                _model_cache["device"] = "gpu"
+            except Exception:
+                gpu.forget_failure()
+        if _model_cache["model"] is None:
+            try:  # already downloaded: load it without touching the internet at all
+                _model_cache["model"] = WhisperModel(name, local_files_only=True, **opts)
+            except Exception:
+                _model_cache["model"] = WhisperModel(name, **opts)  # first time only: download once
         _model_cache["name"] = name
         return _model_cache["model"]
 
