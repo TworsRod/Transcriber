@@ -11,7 +11,6 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
 import urllib.request
 import webbrowser
 from pathlib import Path

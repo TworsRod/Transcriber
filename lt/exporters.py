@@ -72,6 +72,24 @@ def to_markdown(session, notes="", include_transcript=True):
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _page_number(par):
+    """Adds a centred 'Page N' field to a Word footer paragraph."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    par.add_run("Page ")
+    run = par.add_run()
+    for kind, text in (("begin", None), (None, "PAGE"), ("end", None)):
+        if kind:
+            el = OxmlElement("w:fldChar")
+            el.set(qn("w:fldCharType"), kind)
+        else:
+            el = OxmlElement("w:instrText")
+            el.text = text
+        run._r.append(el)
+
+
 def to_docx(session, path, notes="", include_transcript=True):
     from docx import Document
     from docx.shared import Pt
@@ -79,6 +97,15 @@ def to_docx(session, path, notes="", include_transcript=True):
     doc = Document()
     doc.styles["Normal"].font.name = "Calibri"
     doc.styles["Normal"].font.size = Pt(11)
+    from docx.shared import Cm, RGBColor
+    for sec in doc.sections:
+        sec.left_margin = sec.right_margin = Cm(2.2)
+        sec.top_margin = sec.bottom_margin = Cm(2)
+        _page_number(sec.footer.paragraphs[0])
+    for name in ("Title", "Heading 1", "Heading 2", "Heading 3"):
+        st = doc.styles[name]
+        st.font.name = "Calibri"
+        st.font.color.rgb = RGBColor(0x1F, 0x3A, 0x5F)
     doc.add_heading(_title(session), 0)
     doc.add_paragraph(_header_lines(session)).runs[0].italic = True
 
@@ -150,7 +177,56 @@ def to_pdf(session, path, notes="", include_transcript=True):
             stamp = f"<b>[{t}]</b> " if t else ""
             story.append(Paragraph(f"{stamp}{who_txt}{escape(text)}", styles["Normal"]))
             story.append(Spacer(1, 4))
-    doc.build(story)
+
+    def numbered(canvas, d):
+        canvas.setFont("Helvetica", 8)
+        canvas.drawCentredString(A4[0] / 2, 1 * cm, f"Page {d.page}")
+
+    doc.build(story, onFirstPage=numbered, onLaterPages=numbered)
+
+
+def slide_groups(notes, per_slide=6):
+    """Notes Markdown -> [(title, [bullets])]. A heading starts a slide; long lists continue on a '(cont.)' slide."""
+    groups, title, items = [], None, []
+
+    def flush():
+        if title is None and not items:
+            return
+        t = title or "Notes"
+        for i in range(0, max(len(items), 1), per_slide):
+            groups.append((t if i == 0 else f"{t} (cont.)", items[i:i + per_slide]))
+
+    for kind, text in parse_markdown(notes):
+        if kind.startswith("h"):
+            flush()
+            title, items = re.sub(r"\*\*", "", text), []
+        else:
+            items.append(re.sub(r"\*\*", "", text))
+    flush()
+    return groups
+
+
+def to_pptx(session, path, notes="", include_transcript=False):
+    from pptx import Presentation
+    from pptx.util import Pt
+
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = 12192000, 6858000  # 16:9
+    first = prs.slides.add_slide(prs.slide_layouts[0])
+    first.shapes.title.text = _title(session)
+    first.placeholders[1].text = _header_lines(session)
+    for title, items in slide_groups(notes):
+        sl = prs.slides.add_slide(prs.slide_layouts[1])
+        sl.shapes.title.text = title
+        body = sl.placeholders[1]
+        body.left, body.width = 600000, prs.slide_width - 1200000
+        tf = body.text_frame
+        tf.word_wrap = True
+        for i, it in enumerate(items):
+            par = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            par.text = it
+            par.font.size = Pt(24 if len(items) <= 4 else 20)
+    prs.save(str(path))
 
 
 def export(session, path, notes="", include_transcript=True):
@@ -160,6 +236,8 @@ def export(session, path, notes="", include_transcript=True):
         to_docx(session, path, notes, include_transcript)
     elif ext == ".pdf":
         to_pdf(session, path, notes, include_transcript)
+    elif ext == ".pptx":
+        to_pptx(session, path, notes)
     else:
         path.write_text(to_markdown(session, notes, include_transcript), encoding="utf-8")
     return path

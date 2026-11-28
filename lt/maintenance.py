@@ -1,5 +1,4 @@
 """Storage use, deleting old audio, and wiping everything."""
-import shutil
 import time
 from pathlib import Path
 

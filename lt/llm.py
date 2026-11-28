@@ -26,7 +26,11 @@ Rules:
 - Fix obvious speech-recognition mistakes only when the intended word is clear.
 - Output Markdown with these sections (skip a section if there is nothing for it):
 {sections}
-- Be concise. No filler.
+- Write the way a sharp student writes their own notes: short, plain, direct. Keep the lecturer's own terms.
+- Prefer concrete statements ("Lessee records a right-of-use asset at the start") over vague ones ("this is important").
+- Avoid filler openers and stock phrases ("delve into", "it is important to note", "in conclusion", "plays a crucial role", "key takeaways"). No closing summary line.
+- Bullets are fragments, not full formal sentences. Use bold only for defined terms and numbers that matter.
+- Be concise.
 
 {terms}{mine}Transcript:
 {text}
@@ -34,14 +38,14 @@ Rules:
 
 ROLLING_PROMPT = """You are taking live notes in a lecture/meeting for a university student. Below is the latest few minutes of transcript.
 Write short Markdown bullet-point notes for just this part: key points, definitions, figures, and any tasks or deadlines.
-Use only what was said. No introduction or summary. At most 8 bullets.
+Use only what was said. Plain, short fragments like a student's own notes. No introduction or summary. At most 8 bullets.
 
 Transcript:
 {text}
 """
 
 SUMMARY_PROMPT = """Below are notes from consecutive parts of one long {kind}. Write a short overall summary (5-8 bullets) of the whole {kind}, using only these notes.
-Output only the bullets.
+Plain, direct wording, no stock phrases. Output only the bullets.
 
 {text}
 """

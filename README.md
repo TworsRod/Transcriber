@@ -95,6 +95,7 @@ Nothing is paid, and there are no accounts, ads or trackers. The window uses onl
 - **Your own computer:** the app window talks to the app (127.0.0.1) and the app talks to Ollama (127.0.0.1). This never leaves the machine.
 - **GitHub:** the version check when the app opens (can be switched off in Settings) and Update now. Also the one-off 35 MB speaker-label models.
 - **Hugging Face:** the speech model, downloaded once. After that it loads from disk with no internet.
+- **YouTube:** only when you paste a lecture link. The audio is downloaded from YouTube, then transcribed on this computer.
 - **Ollama's library:** only when you download an AI model.
 - **PyPI:** only while running the installer.
 If you ever see a page like userstyles.org or Stylish, it comes from a browser extension in your own browser, not from this app.
