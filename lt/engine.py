@@ -24,6 +24,10 @@ LANGUAGES = {
 
 def auto_model():
     """Pick a speech model that keeps up on this computer (the user never has to choose)."""
+    from . import config
+    measured = config.load_settings().get("bench_model")  # set by the speed check after the first recording
+    if measured:
+        return measured
     cores = os.cpu_count() or 4
     return "small" if cores >= 6 else "base"
 
@@ -80,6 +84,15 @@ def prepare_chunk(chunk):
     return chunk
 
 
+def benchmark(model, seconds=8):
+    """How many times faster than real time this computer runs the model (higher is better)."""
+    noise = (np.random.default_rng(1).standard_normal(SAMPLE_RATE * seconds) * 0.05).astype(np.float32)
+    t0 = time.time()
+    segs, _ = model.transcribe(noise, language="en", beam_size=1, vad_filter=False, without_timestamps=True)
+    list(segs)
+    return seconds / max(time.time() - t0, 0.01)
+
+
 class Engine:
     PARTIAL_EVERY = 1.0   # seconds between live-typing updates
     SLOW_PARTIAL = 5.0    # if a live-typing update takes longer than this (3 times in a row), switch it off
@@ -94,6 +107,7 @@ class Engine:
         self.final_end = {}           # label -> time up to which text is already final
         self.slow_hits = 0
         self.partial_gap = self.PARTIAL_EVERY   # adapts to how fast this computer is
+        self.min_gap = self.PARTIAL_EVERY       # raised on battery
         self.lock = threading.Lock()
         self.stop_flag = threading.Event()
         self.threads = []
@@ -111,6 +125,7 @@ class Engine:
         self.language, self.translate = language, translate
         self.glossary = glossary.strip()
         self.partials = bool(partials and self.on_partial)
+        self.session.meta["recording"] = True   # cleared on a clean stop; if still set later, the app recovers it
         self.session.meta["multi_source"] = len(sources) > 1
         self.session.meta["language"] = language
         self.session.save()
@@ -133,6 +148,7 @@ class Engine:
         for t in self.threads:
             t.join(timeout=15)
         audio.mix_wavs(list(self.parts.values()), self.session.audio_path)
+        self.session.meta["recording"] = False
         self.session.meta["duration"] = max(self.session.meta.get("duration", 0),
                                             audio.wav_duration(self.session.audio_path) if self.session.has_audio else 0)
         self.session.save()
@@ -142,12 +158,16 @@ class Engine:
         writer = audio.open_wav_writer(self.parts[label])
         last_partial = time.time()
         last_len = 0
+        last_flush = time.time()
         try:
             with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=SAMPLE_RATE // 4) as rec:
                 while not self.stop_flag.is_set():
                     data = rec.record(numframes=SAMPLE_RATE // 4)
                     block = np.asarray(data, dtype=np.float32).reshape(-1)
                     audio.write_block(writer, block)
+                    if time.time() - last_flush > 5:
+                        last_flush = time.time()
+                        audio.flush_wav(writer)
                     got = seg.feed(block)
                     if seg.flushed:
                         seg.flushed = False
@@ -195,7 +215,7 @@ class Engine:
         text = " ".join(s.text.strip() for s in segments).strip()
         took = time.time() - t0
         # back off when slow, so live typing never starves the real transcription
-        self.partial_gap = min(4.0, max(self.PARTIAL_EVERY, took * 1.5))
+        self.partial_gap = min(4.0, max(self.min_gap, took * 1.5))
         self.slow_hits = self.slow_hits + 1 if took > self.SLOW_PARTIAL else 0
         if self.slow_hits >= 3:
             self.partials = False

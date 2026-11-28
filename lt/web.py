@@ -89,6 +89,7 @@ class AppState:
         self.token = secrets.token_urlsafe(24)
         self.update_info = None
         self.quit_event = threading.Event()
+        self.recovered = []        # recordings that were cut short last time and have been rescued
 
     # ---- helpers
     @property
@@ -158,7 +159,7 @@ class AppState:
             name = "small"
         return name
 
-    def start_recording(self, use_computer, use_mic, module):
+    def start_recording(self, use_computer, use_mic, module, template=None):
         from . import engine as eng
         if self.recording or self.starting:
             raise ApiError("Already recording.")
@@ -179,7 +180,11 @@ class AppState:
         self.save_settings()
         lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
         translate = bool(s.get("translate_to_en"))
+        if template in llm.TEMPLATES:
+            s["template"] = template
+            self.save_settings()
         sess = store.Session.create(module=module, language=lang)
+        sess.meta["template"] = s.get("template", "lecture")
         self.starting = True
         self.rec = sess
         self.rec_started = time.time()
@@ -188,11 +193,19 @@ class AppState:
         e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial)
         self.engine = e
         glossary = projects.glossary_for(module, s.get("glossary", ""))
+        from . import power
+        saving = bool(s.get("battery_saver", True)) and power.on_battery()
+        if saving:
+            e.min_gap = e.partial_gap = 3.0  # live typing re-listens less often, which saves battery
 
         def go():
             try:
                 e.start(sources, model_name, lang, translate, glossary, bool(s.get("live_typing", True)))
                 self.starting = False
+                if saving:
+                    self.hub.publish("toast", level="info", text="On battery, so live typing is gentler. Plug in for faster typing.")
+                if e.model is not None and not s.get("bench_model") and model_name in ("small", "base"):
+                    self._speed_check(e.model, model_name)
                 self.hub.publish("recording", state="on", id=sess.folder.name, started=self.rec_started)
             except Exception as ex:
                 self.starting = False
@@ -200,6 +213,26 @@ class AppState:
                 self.hub.publish("recording", state="error", text=f"Couldn't start: {ex}")
         threading.Thread(target=go, daemon=True).start()
         return sess
+
+    def _speed_check(self, model, name):
+        """Once: time the model. If this computer is too slow for it, use a smaller one from next time."""
+        def run():
+            try:
+                from . import engine as eng
+                rtf = eng.benchmark(model)
+            except Exception:
+                return
+            pick = name
+            if name == "small" and rtf < 2:
+                pick = "base"
+            elif name == "base" and rtf < 1.5:
+                pick = "tiny"
+            self.settings["bench_model"] = pick
+            self.save_settings()
+            if pick != name:
+                self.hub.publish("toast", level="info",
+                                 text=f"This computer is a bit slow for the '{name}' speech model, so next recording uses '{pick}'.")
+        threading.Thread(target=run, daemon=True).start()
 
     def _on_status(self, msg):
         self.hub.publish("status", text=msg)
@@ -272,6 +305,8 @@ class AppState:
         text = sess.plain_text(with_time=False, with_speaker=True)
         proj = projects.Project(sess.meta.get("module", ""))
         terms = proj.terms[:80] if proj.exists else None
+        template = sess.meta.get("template") or self.settings.get("template", "lecture")
+        mine = sess.read_text("my_notes.md")
 
         def fn(progress):
             try:
@@ -284,7 +319,7 @@ class AppState:
                     return ""
                 raise
             self.hub.publish("notes_start", id=sid)
-            notes = llm.make_notes(text, model, progress, terms=terms,
+            notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine,
                                    on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
             sess.write_text("notes.md", notes + "\n")
             return "ok"
@@ -504,7 +539,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"computer": list(c), "mics": list(mi)})
         if parts == ["record", "start"] and m == "POST":
             b = self._body_json()
-            sess = a.start_recording(bool(b.get("computer")), bool(b.get("mic")), (b.get("module") or "").strip())
+            sess = a.start_recording(bool(b.get("computer")), bool(b.get("mic")), (b.get("module") or "").strip(),
+                                     b.get("template"))
             return self._json({"id": sess.folder.name})
         if parts == ["record", "stop"] and m == "POST":
             return self._json({"id": a.stop_recording()})
@@ -561,6 +597,7 @@ class Handler(BaseHTTPRequestHandler):
         a = self.app
         from . import engine as eng
         s = dict(a.settings)
+        recovered, a.recovered = a.recovered, []   # tell the window once
         return {
             "version": config.app_version(), "settings": s,
             "auto_model": eng.auto_model(), "models": eng.WHISPER_MODELS,
@@ -570,7 +607,8 @@ class Handler(BaseHTTPRequestHandler):
             "update": a.update_info, "modules": self._module_names(),
             "data_dir": str(config.DATA_DIR),
             "where": [[label, str(p)] for label, p in config.where_is_everything()],
-            "platform": sys.platform,
+            "platform": sys.platform, "templates": {k: v[0] for k, v in llm.TEMPLATES.items()},
+            "recovered": recovered,
         }
 
     def _module_names(self):
@@ -614,7 +652,8 @@ class Handler(BaseHTTPRequestHandler):
                 "id": sid, "meta": s.meta, "segments": s.segments, "has_audio": s.has_audio,
                 "notes": s.read_text("notes.md"), "live_notes": s.read_text("notes_live.md"),
                 "translations": [{"id": t, "language": names.get(t, t.replace("_", " ").title())} for t in tr],
-                "live": live, "speakers": diarize.speakers_in(s),
+                "live": live, "speakers": diarize.speakers_in(s), "my_notes": s.read_text("my_notes.md"),
+                "people": projects.Project(s.meta.get("module", "")).people,
                 "writing_notes": a.busy_with(sid, "notes"),
             })
         if rest == ["meta"] and m == "POST":
@@ -622,8 +661,13 @@ class Handler(BaseHTTPRequestHandler):
             for k in ("title", "module"):
                 if k in b:
                     s.meta[k] = str(b[k]).strip()[:200]
+            if b.get("template") in llm.TEMPLATES:
+                s.meta["template"] = b["template"]
             s.save()
             self.app.hub.publish("sessions")
+            return self._json({"ok": True})
+        if rest == ["mynotes"] and m == "POST":
+            s.write_text("my_notes.md", self._body_json().get("text", ""))
             return self._json({"ok": True})
         if rest == ["notes"] and m == "POST":
             s.write_text("notes.md", self._body_json().get("text", ""))
@@ -649,6 +693,7 @@ class Handler(BaseHTTPRequestHandler):
         if rest == ["rename-speaker"] and m == "POST":
             b = self._body_json()
             n = diarize.rename_speaker(s, b.get("old", ""), b.get("new", ""))
+            projects.Project(s.meta.get("module", "")).add_person(b.get("new", ""))
             return self._json({"renamed": n})
         if rest == ["delete"] and m == "POST":
             if live:
@@ -816,6 +861,10 @@ class Handler(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------- start
 def make_server(port=0):
     state = AppState()
+    try:
+        state.recovered = store.recover_interrupted()
+    except Exception:
+        traceback.print_exc()
     handler = type("BoundHandler", (Handler,), {"app": state})
     httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True

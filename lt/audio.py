@@ -98,6 +98,29 @@ def write_block(w, block):
     w.writeframes((np.clip(block, -1, 1) * 32767).astype("<i2").tobytes())
 
 
+def flush_wav(w):
+    """Push recorded audio to disk now, so a crash or power cut loses seconds, not the lecture."""
+    f = getattr(w, "_file", None)
+    if f is not None:
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def repair_wav(path):
+    """Fix the header of a WAV the app never got to close (the length fields are still zero)."""
+    size = os.path.getsize(path)
+    if size <= 44:
+        return False
+    data = (size - 44) // 2 * 2
+    with open(path, "r+b") as f:
+        f.truncate(44 + data)
+        f.seek(4)
+        f.write((36 + data).to_bytes(4, "little"))
+        f.seek(40)
+        f.write(data.to_bytes(4, "little"))
+    return True
+
+
 def write_wav(path, samples):
     w = open_wav_writer(path)
     try:

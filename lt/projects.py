@@ -215,6 +215,18 @@ class Project:
                 clean.append(t)
         (self.folder / "terms.txt").write_text(", ".join(clean[:300]), encoding="utf-8")
 
+    @property
+    def people(self):
+        f = self.folder / "people.txt"
+        return [x for x in f.read_text(encoding="utf-8").splitlines() if x.strip()] if f.exists() else []
+
+    def add_person(self, name):
+        """Remember a speaker's name for this module, so renaming next time is one click."""
+        name = (name or "").strip()
+        if name and name not in self.people and not name.startswith("Speaker "):
+            self._ensure()
+            (self.folder / "people.txt").write_text("\n".join(self.people + [name]), encoding="utf-8")
+
     def prompt_terms(self, chars=PROMPT_CHARS):
         """Comma-separated top terms that fit in the speech model's prompt."""
         out, n = [], 0

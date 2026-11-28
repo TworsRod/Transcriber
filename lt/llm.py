@@ -6,21 +6,29 @@ import urllib.request
 from . import config
 from .rag import cite
 
-NOTES_PROMPT = """You are helping a university accountancy student turn a raw lecture/meeting transcript into clean study notes.
+TEMPLATES = {
+    "lecture": ("Lecture", ["Summary (2-4 sentences)", "Key points (bullets, grouped under short sub-headings by topic)",
+                            "Definitions & terms", "Examples / worked figures",
+                            "Likely exam points (only things the lecturer stressed or said would be tested)",
+                            "Questions to follow up"]),
+    "seminar": ("Seminar", ["Summary (2-4 sentences)", "Discussion points (who argued what)", "Arguments & evidence",
+                            "Readings, cases and sources mentioned", "Takeaways", "Questions to follow up"]),
+    "tutorial": ("Tutorial", ["Summary (2-4 sentences)", "Questions covered (with the working and answers given)",
+                              "Methods & formulas used", "Common mistakes the tutor pointed out", "To practise"]),
+    "meeting": ("Meeting", ["Summary (2-4 sentences)", "Decisions made", "Action items (who, what, by when)",
+                            "Open questions", "Next meeting"]),
+}
+
+NOTES_PROMPT = """You are helping a university accountancy student turn a raw {kind} transcript into clean notes.
 
 Rules:
 - Use only what is in the transcript. Do not invent facts, numbers or standards.
 - Fix obvious speech-recognition mistakes only when the intended word is clear.
 - Output Markdown with these sections (skip a section if there is nothing for it):
-  ## Summary (2-4 sentences)
-  ## Key points (bullets, grouped under short sub-headings by topic)
-  ## Definitions & terms
-  ## Examples / worked figures
-  ## Action items / deadlines
-  ## Questions to follow up
+{sections}
 - Be concise. No filler.
 
-{terms}Transcript:
+{terms}{mine}Transcript:
 {text}
 """
 
@@ -124,7 +132,16 @@ def terms_block(terms):
             "do not add them if they were not discussed): " + ", ".join(terms[:80]) + "\n\n")
 
 
-def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=None):
+def mine_block(mine):
+    if not (mine or "").strip():
+        return ""
+    return ("The student also typed these notes during the session. Keep every point and their wording, "
+            "and place each under the right section:\n" + mine.strip() + "\n\n")
+
+
+def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=None, template="lecture", mine=""):
+    kind, secs = TEMPLATES.get(template) or TEMPLATES["lecture"]
+    sections = "\n".join(f"  ## {x}" for x in secs)
     parts = split_words(transcript)
     out = []
     for i, part in enumerate(parts, 1):
@@ -132,7 +149,7 @@ def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=
         head = "" if len(parts) == 1 else f"# Part {i}\n\n"
         if on_token and head:
             on_token(("\n\n" if i > 1 else "") + head)
-        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms)), on_token=on_token)
+        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms), kind=kind.lower(), sections=sections, mine=mine_block(mine)), on_token=on_token)
         out.append(head + notes)
     return "\n\n".join(out)
 

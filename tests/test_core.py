@@ -134,3 +134,35 @@ def test_diarize_assign_and_rename(tmp_path):
     s2 = store.Session.load(s.folder)
     assert s2.segments[1]["speaker"] == "Prof Tan" and "Prof Tan:" in s2.plain_text()
     assert s2.meta["multi_source"] is False
+
+
+def test_crash_recovery(tmp_path):
+    import shutil, wave
+    import numpy as np
+    from lt import audio
+    s = store.Session.create("ACC", root=tmp_path)
+    s.meta["recording"] = True
+    s.add_segment(0, 2, "before the crash", "Mic")
+    s.save()
+    part = s.folder / "audio_Mic.wav"
+    w = audio.open_wav_writer(part)
+    audio.write_block(w, np.random.default_rng(0).standard_normal(16000 * 3).astype(np.float32) * 0.1)
+    audio.flush_wav(w)
+    shutil.copy(part, s.folder / "frozen.wav")   # what the disk holds if the power dies now
+    w.close(); part.unlink()
+    (s.folder / "frozen.wav").rename(part)
+    assert store.recover_interrupted(tmp_path) == [s.folder.name]
+    s2 = store.Session.load(s.folder)
+    assert s2.has_audio and abs(audio.wav_duration(s2.audio_path) - 3) < 0.1
+    assert s2.meta["recovered"] and not s2.meta["recording"] and s2.segments[0]["text"] == "before the crash"
+    assert store.recover_interrupted(tmp_path) == []
+
+
+def test_templates_and_own_notes(monkeypatch):
+    from lt import llm
+    seen = []
+    monkeypatch.setattr(llm, "generate", lambda m, p, timeout=0, **kw: seen.append(p) or "ok")
+    llm.make_notes("they decided x", "m", template="meeting", mine="- ask about budget")
+    assert "Action items" in seen[0] and "meeting transcript" in seen[0] and "ask about budget" in seen[0]
+    llm.make_notes("lecture words", "m")
+    assert "Likely exam points" in seen[1]
