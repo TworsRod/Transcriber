@@ -99,7 +99,7 @@ def test_llm(tmp_path, monkeypatch):
 
 def test_updater(tmp_path, monkeypatch):
     app = tmp_path / "app"; app.mkdir()
-    (app / "app.py").write_text("old"); (app / "start.bat").write_text("OLDBAT"); (app / "requirements.txt").write_text("numpy\n")
+    (app / "app.py").write_text("old"); (app / "start.bat").write_text("OLDBAT"); (app / "requirements.txt").write_bytes(b"numpy\n")
     (app / ".venv").mkdir(); (app / ".venv" / "keep").write_text("x")
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w") as z:
