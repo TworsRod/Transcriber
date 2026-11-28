@@ -20,7 +20,7 @@ Rules:
   ## Questions to follow up
 - Be concise. No filler.
 
-Transcript:
+{terms}Transcript:
 {text}
 """
 
@@ -39,7 +39,7 @@ Text:
 {text}
 """
 
-ASK_PROMPT = """Answer the student's question using ONLY the transcript excerpts below. Each excerpt is labelled with its session and time.
+ASK_PROMPT = """Answer the student's question using ONLY the excerpts below, which come from lecture transcripts and the course's own slides/documents. Each excerpt is labelled with where it came from.
 If the answer is not in the excerpts, say you could not find it in the transcripts. Be concise, and mention which excerpt(s) you used, e.g. [2].
 
 Excerpts:
@@ -101,12 +101,19 @@ def split_lines(text, max_words=900):
     return parts or [""]
 
 
-def make_notes(transcript, model, progress=lambda m: None):
+def terms_block(terms):
+    if not terms:
+        return ""
+    return ("Course terms from the lecturer's own materials (use these spellings when the transcript has a close mis-heard word; "
+            "do not add them if they were not discussed): " + ", ".join(terms[:80]) + "\n\n")
+
+
+def make_notes(transcript, model, progress=lambda m: None, terms=None):
     parts = split_words(transcript)
     out = []
     for i, part in enumerate(parts, 1):
         progress(f"Writing notes... part {i} of {len(parts)}")
-        notes = generate(model, NOTES_PROMPT.format(text=part))
+        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms)))
         out.append(notes if len(parts) == 1 else f"# Part {i}\n\n{notes}")
     return "\n\n".join(out)
 
@@ -130,3 +137,18 @@ def ask(question, chunks, model):
     context = "\n\n".join(f"[{i}] ({cite(c)})\n{c['text']}" for i, c in enumerate(chunks, 1))
     answer = generate(model, ASK_PROMPT.format(context=context, question=question), timeout=600)
     return answer, [f"[{i}] {cite(c)}" for i, c in enumerate(chunks, 1)]
+
+
+TERMS_PROMPT = """Below is text from a lecturer's slides/notes. List the key technical terms, accounting/standard names (like IFRS 16), acronyms,
+people and company names that a speech-to-text system might misspell. Output ONLY a comma-separated list of at most 60 items, no numbering, no explanations.
+
+Text:
+{text}
+"""
+
+
+def suggest_terms(text, model, max_words=2500):
+    words = text.split()[:max_words]
+    raw = generate(model, TERMS_PROMPT.format(text=" ".join(words)), timeout=600)
+    items = [t.strip(" -•*\t\"'.") for t in raw.replace("\n", ",").split(",")]
+    return [t for t in items if 1 < len(t) <= 40][:60]

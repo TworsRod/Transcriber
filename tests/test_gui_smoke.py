@@ -27,6 +27,7 @@ class Var:
     def __init__(self, value=None): self._v = value
     def get(self): return self._v if self._v is not None else ""
     def set(self, v): self._v = v
+    def trace_add(self, *a, **k): pass
 
 
 def make_tk():
@@ -49,7 +50,7 @@ def make_tk():
         def delete(self, *a): self.__dict__["_items"] = []
     tk.Listbox = Listbox
     mb.showinfo = mb.showerror = MagicMock(); mb.askyesno = MagicMock(return_value=True)
-    fd.askopenfilename = MagicMock(return_value=""); fd.asksaveasfilename = MagicMock(return_value="")
+    fd.askopenfilenames = MagicMock(return_value=()); fd.askopenfilename = MagicMock(return_value=""); fd.asksaveasfilename = MagicMock(return_value="")
     tk.ttk, tk.messagebox, tk.filedialog = ttk, mb, fd
     sys.modules.update({"tkinter": tk, "tkinter.ttk": ttk, "tkinter.messagebox": mb, "tkinter.filedialog": fd})
     return mb
@@ -94,5 +95,27 @@ def test_app_paths(tmp_path, monkeypatch):
     a.start(); assert a.busy
     a._on_live_segment(0, {"t0": 0, "t1": 1, "text": "x", "source": ""}); a._pump()
     a.stop(); time.sleep(0.3); a._pump()
+    # live typing: partial words arrive, get "typed", then the final sentence replaces them
+    a.engine = MagicMock(); a.rec = s
+    a._on_partial("Mic", "hello there class today"); a._pump()
+    for _ in range(8): a._type_tick()
+    assert a.interim_shown["Mic"] == ["hello", "there", "class", "today"]
+    a._on_partial("Mic", "hello there glass today"); a._pump(); a._type_tick()
+    assert a.interim_shown["Mic"][:2] == ["hello", "there"]
+    a._on_live_segment(0, {"t0": 0, "t1": 1, "text": "Hello there class today", "source": "Mic"}); a._pump()
+    assert "Mic" not in a.interim_target and "Mic" not in a.interim_shown
+    a._clear_interims()
+    # course materials
+    import docx
+    d = docx.Document(); d.add_paragraph("IFRS 16 leases: right-of-use asset and lease liability. IFRS 16 again."); d.save(tmp_path / "m.docx")
+    app.filedialog.askopenfilenames = MagicMock(return_value=(str(tmp_path / "m.docx"),))
+    a.mat_module.__dict__["_buf"] = "ACC2"
+    a.mat_add_files(); time.sleep(0.5); a._pump()
+    assert a.mat_project().files() == ["m.docx"]
+    a.mat_terms.__dict__["_buf"] = "IFRS 16, Zeta"; a.mat_save_terms()
+    assert a.mat_project().terms == ["IFRS 16", "Zeta"]
+    a.mat_ai_terms(); time.sleep(0.3); a._pump()
+    a.mat_files.__dict__["_buf"] = "m.docx"; a.mat_files.curselection = lambda: (0,); a.mat_remove()
+    a.update_mat_info(); a._on_tab_changed()
     a.collect_settings(); a.check_update_manual(); a.update_now() if False else None
     a.delete_session(); assert a.cur is None

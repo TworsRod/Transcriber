@@ -65,3 +65,31 @@ def test_import(tmp_path, monkeypatch):
     assert n == 2 and s.has_audio and abs(s.meta["duration"] - 4) < 0.1
     assert [g["text"] for g in store.Session.load(s.folder).segments] == ["one", "two"]
     assert any("100%" in m for m in msgs)
+
+
+def test_engine_partials(tmp_path, monkeypatch):
+    seen = []
+    class M(FakeModel):
+        def transcribe(self, data, **kw):
+            time.sleep(0.02)
+            return super().transcribe(data, **kw)
+    monkeypatch.setattr(engine, "load_model", lambda name, progress=None: M())
+    monkeypatch.setattr(engine.Engine, "PARTIAL_EVERY", 0.05)
+    s = store.Session.create("P", root=tmp_path)
+    finals = []
+    e = engine.Engine(s, lambda i, seg: finals.append(seg), lambda m: None, on_partial=lambda l, t: seen.append((l, t)))
+    e.start({"Mic": FakeDev(0.1)}, "small", "en", False, "", partials=True)
+    time.sleep(3.0)
+    e.stop()
+    assert any(t for _, t in seen), "no live text arrived"
+    assert finals
+
+
+def test_partials_off_by_default_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "load_model", lambda name, progress=None: FakeModel())
+    s = store.Session.create("Q", root=tmp_path)
+    seen = []
+    e = engine.Engine(s, lambda i, g: None, lambda m: None, on_partial=lambda l, t: seen.append(t))
+    e.start({"Mic": FakeDev(0.1)}, "small", "en", False, "", partials=False)
+    time.sleep(1.5); e.stop()
+    assert not [t for t in seen if t]

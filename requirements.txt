@@ -5,3 +5,5 @@ numpy
 python-docx
 reportlab
 sherpa-onnx
+pypdf
+python-pptx

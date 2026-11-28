@@ -13,7 +13,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from lt import audio, config, diarize, exporters, llm, rag, store, updater
+from lt import audio, config, diarize, exporters, llm, projects, rag, store, updater
 from lt.engine import LANGUAGES, NO_TRANSLATE_MODELS, WHISPER_MODELS, Engine
 from lt.importer import import_file
 
@@ -40,17 +40,44 @@ class SegmentText(tk.Text):
         self.tag_configure("time", foreground="#2a6fdb")
         self.tag_configure("spk", foreground="#a33333", font=("TkDefaultFont", 11, "bold"))
         self.tag_configure("playing", background="#fff3b0")
+        self.tag_configure("interim", foreground="#888888")
+        self.interim = {}   # label -> (who, text) typed so far, shown greyed at the end
         self._n = 0
 
     def clear(self):
         self.config(state="normal")
         self.delete("1.0", "end")
         self.config(state="disabled")
+        self.interim = {}
         self._n = 0
+
+    def _clear_interim_text(self):
+        rng = self.tag_ranges("interim")
+        for i in range(len(rng) - 2, -1, -2):
+            self.delete(rng[i], rng[i + 1])
+
+    def _draw_interim(self):
+        for label, (who, text) in self.interim.items():
+            if text:
+                self.insert("end", (f"{who}: " if who else "") + text + "\n\n", ("interim",))
+
+    def set_interim(self, label, text, who="", follow=True):
+        """Words heard so far in the sentence being spoken (greyed, replaced when the sentence is final)."""
+        self.config(state="normal")
+        self._clear_interim_text()
+        if text:
+            self.interim[label] = (who, text)
+        else:
+            self.interim.pop(label, None)
+        self._draw_interim()
+        self.config(state="disabled")
+        if follow:
+            self.see("end")
 
     def add(self, tag_id, seg, who, follow=True):
         tag = f"s{tag_id}"
         self.config(state="normal")
+        self._clear_interim_text()
         self.insert("end", f"[{store.fmt_time(seg['t0'])}] ", ("time", tag))
         if who:
             self.insert("end", f"{who}: ", ("spk", tag))
@@ -58,6 +85,7 @@ class SegmentText(tk.Text):
         self.tag_bind(tag, "<Button-1>", lambda e, i=tag_id: self.on_click and self.on_click(i))
         self.tag_bind(tag, "<Enter>", lambda e: self.config(cursor="hand2"))
         self.tag_bind(tag, "<Leave>", lambda e: self.config(cursor=""))
+        self._draw_interim()
         self.config(state="disabled")
         if follow:
             self.see("end")
@@ -127,6 +155,8 @@ class App(tk.Tk):
         self.sessions = []
         self.computer, self.mics = {}, {}
         self.live_t, self.last_live, self.live_busy = 0.0, time.time(), False
+        self.interim_target = {}   # label -> words the model has heard so far
+        self.interim_shown = {}    # label -> words already "typed" on screen
         self.playing_session = None
         self.player = audio.Player(
             on_position=lambda p: self.ui(lambda: self._on_play_pos(p)),
@@ -137,6 +167,7 @@ class App(tk.Tk):
         self.after(100, self._load_devices)
         self.after(200, self.refresh_library)
         self.after(20000, self._live_tick)
+        self.after(60, self._type_tick)
         threading.Thread(target=self._check_update_bg, daemon=True).start()
 
     # ------------------------------------------------------------ helpers
@@ -178,13 +209,18 @@ class App(tk.Tk):
         self.nb.pack(fill="both", expand=True, padx=6, pady=6)
         self.rec_tab = ttk.Frame(self.nb)
         self.lib_tab = ttk.Frame(self.nb)
+        self.mat_tab = ttk.Frame(self.nb)
         self.ask_tab = ttk.Frame(self.nb)
         self.nb.add(self.rec_tab, text="  Record  ")
         self.nb.add(self.lib_tab, text="  Library  ")
+        self.nb.add(self.mat_tab, text="  Course materials  ")
         self.nb.add(self.ask_tab, text="  Ask your lectures  ")
         self._build_record()
         self._build_library()
+        self._build_materials()
         self._build_ask()
+        self.nb.bind("<<NotebookTabChanged>>", lambda _e: self._on_tab_changed())
+        self.update_mat_info()
 
     # ---- Record tab
     def _build_record(self):
@@ -214,6 +250,9 @@ class App(tk.Tk):
         self.translate_en = tk.BooleanVar(value=s["translate_to_en"])
         ttk.Checkbutton(opts, text="Translate speech into English", variable=self.translate_en).pack(side="left", padx=12)
 
+        self.live_typing = tk.BooleanVar(value=s["live_typing"])
+        ttk.Checkbutton(opts, text="Live typing (see words as they're spoken)", variable=self.live_typing).pack(side="left", padx=12)
+
         meta = ttk.Frame(self.rec_tab)
         meta.pack(fill="x", **pad)
         ttk.Label(meta, text="Module (e.g. ACC201):").pack(side="left")
@@ -222,6 +261,9 @@ class App(tk.Tk):
         ttk.Label(meta, text="Course terms (optional, comma-separated):").pack(side="left", padx=(12, 0))
         self.glossary_var = tk.StringVar(value=s["glossary"])
         ttk.Entry(meta, textvariable=self.glossary_var).pack(side="left", fill="x", expand=True, padx=4)
+        self.mat_info = tk.StringVar(value="")
+        ttk.Label(self.rec_tab, textvariable=self.mat_info, foreground="#555").pack(anchor="w", padx=10)
+        self.module_var.trace_add("write", lambda *_: self.update_mat_info())
 
         btns = ttk.Frame(self.rec_tab)
         btns.pack(fill="x", **pad)
@@ -341,6 +383,133 @@ class App(tk.Tk):
         self.inner.add(f, text=" Translation ")
         self.view.clear()
 
+    # ---- Course materials tab
+    def _build_materials(self):
+        pad = {"padx": 8, "pady": 4}
+        ttk.Label(self.mat_tab, justify="left", wraplength=900,
+                  text="Add the slides, PDFs or Word files your lecturer uses. The app reads them on your computer, finds the key terms, "
+                       "and uses them to spell names and jargon correctly while transcribing, to write better notes, and to answer questions. "
+                       "Materials are kept per module, so type the same module name you use when recording.").pack(anchor="w", **pad)
+        top = ttk.Frame(self.mat_tab)
+        top.pack(fill="x", **pad)
+        ttk.Label(top, text="Module:").pack(side="left")
+        self.mat_module = ttk.Combobox(top, width=20, values=projects.list_projects())
+        self.mat_module.pack(side="left", padx=4)
+        self.mat_module.bind("<<ComboboxSelected>>", lambda _e: self.mat_reload())
+        self.mat_module.bind("<Return>", lambda _e: self.mat_reload())
+        ttk.Button(top, text="Open", command=self.mat_reload).pack(side="left")
+        pw = ttk.PanedWindow(self.mat_tab, orient="horizontal")
+        pw.pack(fill="both", expand=True, **pad)
+        left = ttk.Frame(pw, width=320)
+        right = ttk.Frame(pw)
+        pw.add(left, weight=1)
+        pw.add(right, weight=2)
+        ttk.Label(left, text="Files for this module").pack(anchor="w")
+        self.mat_files = tk.Listbox(left, height=10, font=("TkDefaultFont", 10))
+        self.mat_files.pack(fill="both", expand=True, pady=4)
+        row = ttk.Frame(left)
+        row.pack(fill="x")
+        ttk.Button(row, text="Add files...", command=self.mat_add_files).pack(side="left")
+        ttk.Button(row, text="Remove selected", command=self.mat_remove).pack(side="left", padx=6)
+        ttk.Label(right, text="Key terms (edit freely, separated by commas)").pack(anchor="w")
+        f, self.mat_terms = scrolled_text(right)
+        f.pack(fill="both", expand=True, pady=4)
+        row = ttk.Frame(right)
+        row.pack(fill="x")
+        ttk.Button(row, text="Save terms", command=self.mat_save_terms).pack(side="left")
+        ttk.Button(row, text="Find more terms with AI", command=self.mat_ai_terms).pack(side="left", padx=6)
+        self.mat_status = tk.StringVar(value="")
+        ttk.Label(self.mat_tab, textvariable=self.mat_status, foreground="#555").pack(anchor="w", **pad)
+
+    def _on_tab_changed(self):
+        try:
+            if self.nb.select() == str(self.mat_tab) and not self.mat_module.get().strip():
+                self.mat_module.set(self.module_var.get().strip())
+                self.mat_reload()
+        except Exception:
+            pass
+
+    def mat_project(self):
+        return projects.Project(self.mat_module.get().strip() or "General")
+
+    def mat_reload(self):
+        proj = self.mat_project()
+        self.mat_module["values"] = projects.list_projects()
+        self.mat_files.delete(0, "end")
+        for name in proj.files():
+            self.mat_files.insert("end", name)
+        set_text(self.mat_terms, ", ".join(proj.terms))
+        n = len(proj.files())
+        self.mat_status.set(f"{proj.name}: {n} file(s), {len(proj.terms)} term(s)." if proj.exists
+                            else f"No materials yet for '{proj.name}'. Click Add files...")
+        self.update_mat_info()
+
+    def mat_add_files(self):
+        paths = filedialog.askopenfilenames(
+            title="Choose slides / PDFs / Word files",
+            filetypes=[("Course materials", "*.pdf *.pptx *.docx *.txt *.md"), ("All files", "*.*")])
+        if not paths:
+            return
+        proj = self.mat_project()
+
+        def go():
+            problems = []
+            for i, path in enumerate(paths, 1):
+                self.ui(lambda i=i, path=path: self.mat_status.set(f"Reading {os.path.basename(path)} ({i}/{len(paths)})..."))
+                try:
+                    proj.add_file(path)
+                except Exception as e:
+                    problems.append(f"{os.path.basename(path)}: {e}")
+            self.ui(self.mat_reload)
+            if problems:
+                self.info("Some files couldn't be read", "\n".join(problems) + "\n\n(Scanned PDFs that are just pictures can't be read.)")
+        threading.Thread(target=go, daemon=True).start()
+
+    def mat_remove(self):
+        sel = self.mat_files.curselection()
+        if not sel:
+            return
+        self.mat_project().remove_file(self.mat_files.get(sel[0]))
+        self.mat_reload()
+
+    def mat_save_terms(self):
+        import re
+        proj = self.mat_project()
+        proj.set_terms(re.split(r"[,\n]", self.mat_terms.get("1.0", "end")))
+        self.mat_reload()
+        self.mat_status.set(f"Saved {len(proj.terms)} term(s).")
+
+    def mat_ai_terms(self):
+        proj = self.mat_project()
+        text = " ".join(p["text"] for p in proj.pages())
+        if not text.strip():
+            messagebox.showinfo("No files", "Add some files first.")
+            return
+        model = self.notes_model.get().strip()
+        self.mat_status.set("Asking the AI for key terms...")
+
+        def go():
+            if not self._need_ollama(model):
+                return
+            try:
+                found = llm.suggest_terms(text, model)
+                proj.set_terms(proj.terms + found)
+                self.ui(self.mat_reload)
+            except Exception as e:
+                self.say(f"Couldn't get terms: {e}")
+        threading.Thread(target=go, daemon=True).start()
+
+    def update_mat_info(self):
+        try:
+            module = self.module_var.get().strip()
+            proj = projects.Project(module)
+            if proj.exists and proj.terms:
+                self.mat_info.set(f"Using {len(proj.terms)} course terms from {len(proj.files())} file(s) for '{proj.name}' to help transcription.")
+            else:
+                self.mat_info.set("No course materials for this module yet (optional: add them in the Course materials tab to improve accuracy).")
+        except Exception:
+            pass
+
     # ---- Ask tab
     def _build_ask(self):
         pad = {"padx": 8, "pady": 4}
@@ -402,13 +571,16 @@ class App(tk.Tk):
         sess = store.Session.create(module=self.module_var.get().strip(), language=LANGUAGES[self.lang_cb.get()])
         self.rec = sess
         self.rec_view.clear()
+        self.interim_target.clear()
+        self.interim_shown.clear()
         self.rec_counter = 0
         self.live_t, self.last_live = 0.0, time.time()
         set_text(self.live_text, "")
         self._set_busy(True)
         self.importing = False
-        self.engine = Engine(sess, self._on_live_segment, self.say)
-        args = (sources, model, LANGUAGES[self.lang_cb.get()], translate, self.glossary_var.get())
+        self.engine = Engine(sess, self._on_live_segment, self.say, on_partial=self._on_partial)
+        glossary = projects.glossary_for(sess.meta.get("module", ""), self.glossary_var.get())
+        args = (sources, model, LANGUAGES[self.lang_cb.get()], translate, glossary, self.live_typing.get())
 
         def go():
             try:
@@ -418,10 +590,52 @@ class App(tk.Tk):
                 self.ui(lambda: self._set_busy(False))
         threading.Thread(target=go, daemon=True).start()
 
+    def _on_partial(self, label, text):
+        words = text.split()
+
+        def put():
+            if self.engine is None:
+                return
+            if words:
+                self.interim_target[label] = words
+            else:
+                self.interim_target.pop(label, None)
+                self.interim_shown.pop(label, None)
+                self.rec_view.set_interim(label, "")
+        self.ui(put)
+
+    def _type_tick(self):
+        """Reveal the heard-so-far words a few at a time so you see them being typed."""
+        self.after(60, self._type_tick)
+        if not self.interim_target or not self.rec:
+            return
+        for label, tgt in list(self.interim_target.items()):
+            shown = self.interim_shown.get(label, [])
+            keep = 0
+            while keep < len(shown) and keep < len(tgt) and shown[keep] == tgt[keep]:
+                keep += 1
+            new = shown[:keep]  # if the model revised an earlier word, back up to where it differs
+            if len(new) < len(tgt):
+                backlog = len(tgt) - len(new)
+                new = new + tgt[len(new):len(new) + 1 + backlog // 5]
+            if new != shown:
+                self.interim_shown[label] = new
+                self.rec_view.set_interim(label, " ".join(new), self.rec.who({"source": label}))
+
+    def _clear_interims(self):
+        self.interim_target.clear()
+        self.interim_shown.clear()
+        self.rec_view.interim = {}
+        self.rec_view.set_interim("", "", follow=False)
+
     def _on_live_segment(self, idx, seg):
         sess = self.rec
+        label = seg.get("source", "")
 
         def add():
+            self.interim_target.pop(label, None)
+            self.interim_shown.pop(label, None)
+            self.rec_view.interim.pop(label, None)
             self.rec_view.add(self.rec_counter, seg, sess.who(seg))
             self.rec_counter += 1
         self.ui(add)
@@ -448,6 +662,7 @@ class App(tk.Tk):
     def _finished(self, sess, msg):
         self._set_busy(False)
         self.engine = None
+        self._clear_interims()
         self.status.set(msg)
         if not sess.segments and not sess.has_audio:
             shutil.rmtree(sess.folder, ignore_errors=True)
@@ -474,7 +689,8 @@ class App(tk.Tk):
         self.rec = sess
         self.importing, self.cancel_import = True, False
         self._set_busy(True)
-        glossary, lang = self.glossary_var.get(), LANGUAGES[self.lang_cb.get()]
+        glossary = projects.glossary_for(sess.meta.get("module", ""), self.glossary_var.get())
+        lang = LANGUAGES[self.lang_cb.get()]
 
         def go():
             try:
@@ -715,13 +931,15 @@ class App(tk.Tk):
             return
         model = self.notes_model.get().strip()
         text = sess.plain_text(with_time=False, with_speaker=True)
+        proj = projects.Project(sess.meta.get("module", ""))
+        terms = proj.terms[:80] if proj.exists else None
         self.say("Writing notes...")
 
         def go():
             if not self._need_ollama(model):
                 return
             try:
-                notes = llm.make_notes(text, model, self.say)
+                notes = llm.make_notes(text, model, self.say, terms=terms)
                 sess.write_text("notes.md", notes + "\n")
                 self.say("Notes saved.")
 
@@ -775,6 +993,10 @@ class App(tk.Tk):
         else:
             pool = store.list_sessions()
         chunks = [c for s in pool for c in rag.chunks_for(s)]
+        for module in sorted({s.meta.get("module", "") for s in pool}):  # plus each module's slides/documents
+            proj = projects.Project(module)
+            if proj.exists:
+                chunks += proj.chunks()
         top = rag.rank(question, chunks, k=6)
         set_text(self.answer, "Thinking...")
         self.say("Searching your transcripts and asking the AI...")
@@ -857,7 +1079,7 @@ class App(tk.Tk):
             "whisper_model": self.model_cb.get(), "language": self.lang_cb.get(),
             "notes_model": self.notes_model.get().strip() or "llama3.2:3b",
             "module": self.module_var.get().strip(), "glossary": self.glossary_var.get(),
-            "translate_to_en": self.translate_en.get(),
+            "translate_to_en": self.translate_en.get(), "live_typing": self.live_typing.get(),
             "live_notes_min": LIVE_NOTE_CHOICES.get(self.live_cb.get(), 0),
             "use_computer": self.use_computer.get(), "use_mic": self.use_mic.get(),
         }
