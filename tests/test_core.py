@@ -662,3 +662,29 @@ def test_com_init_imports_soundcard_first_and_ignores_already_on_answers(monkeyp
         t.start()
         t.join()
         assert calls == ["import", "init"]
+
+
+def test_settings_are_kept_per_computer(tmp_path, monkeypatch):
+    import json
+    from lt import config
+    f = tmp_path / "settings.json"
+    monkeypatch.setattr(config, "SETTINGS_FILE", f)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    f.write_text(json.dumps({"language": "French", "whisper_model": "tiny"}))  # an old single list
+    monkeypatch.setattr(config, "_machine", ["pc"])
+    s = config.load_settings()
+    assert s["language"] == "French" and s["whisper_model"] == "tiny"  # migrated: nothing lost
+    s["whisper_model"], s["language"] = "large", "Malay"
+    config.save_settings(s)
+    monkeypatch.setattr(config, "_machine", ["mac"])
+    m = config.load_settings()
+    assert m["language"] == "Malay" and m["whisper_model"] == "tiny"  # shared follows, the device choice starts from the old value
+    m["whisper_model"] = "small"
+    config.save_settings(m)
+    monkeypatch.setattr(config, "_machine", ["pc"])
+    assert config.load_settings()["whisper_model"] == "large"  # the Mac did not overwrite the PC
+    ex = config.export_settings(s)
+    assert "backup_dir" not in ex and config.import_settings(m, {**ex, "language": 5, "evil": 1, "whisper_model": "base"}) >= 1
+    assert m["whisper_model"] == "base" and m["language"] != 5 and "evil" not in m
+    monkeypatch.setattr(config, "_machine", [])
+    assert len(config.machine_id()) == 12

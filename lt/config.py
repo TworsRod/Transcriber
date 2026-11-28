@@ -56,21 +56,70 @@ DEFAULT_SETTINGS = {
 }
 
 
-def load_settings():
-    s = dict(DEFAULT_SETTINGS)
+# Things that belong to one computer (its devices, graphics card, installed models, folders, screen). Everything else is shared.
+DEVICE_KEYS = {"whisper_model", "notes_model", "use_gpu", "bench_model", "gpu_libs_installed", "backup_dir", "use_computer", "use_mic",
+               "tray", "battery_saver", "capture_slides", "reduce_noise", "live_typing", "live_speakers", "ui_text", "ui_contrast",
+               "ui_theme", "onboarded", "seen_version", "selfcheck_at"}
+_machine = []
+
+
+def machine_id():
+    """A short code for this computer. It is a one-way hash of the network card number and the system name: nothing personal, no computer name."""
+    if not _machine:
+        import hashlib
+        import platform
+        import uuid
+        _machine.append(hashlib.sha256(f"{uuid.getnode()}|{platform.system()}".encode()).hexdigest()[:12])
+    return _machine[0]
+
+
+def _read_file():
     try:
-        s.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
+        d = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
-        pass
+        return {}
+
+
+def load_settings():
+    """Shared settings from the file, then this computer's own on top. A computer with none yet starts from the old single list (so nothing is lost)."""
+    raw = _read_file()
+    mine = (raw.get("per_device") or {}).get(machine_id())
+    s = dict(DEFAULT_SETTINGS)
+    s.update({k: v for k, v in raw.items() if k != "per_device"})
+    if isinstance(mine, dict):
+        s.update(mine)
     return s
 
 
 def save_settings(s):
+    """Shared settings are saved at the top; this computer's go under its own code, and other computers' are left alone."""
     try:
+        raw = _read_file()
+        per = raw.get("per_device") if isinstance(raw.get("per_device"), dict) else {}
+        per[machine_id()] = {k: v for k, v in s.items() if k in DEVICE_KEYS}
+        out = {k: v for k, v in raw.items() if k in DEVICE_KEYS}  # keep the old values: a new computer starts from them
+        out.update({k: v for k, v in s.items() if k not in DEVICE_KEYS})
+        out["per_device"] = per
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps(s, indent=2), encoding="utf-8")
+        SETTINGS_FILE.write_text(json.dumps(out, indent=2), encoding="utf-8")
     except OSError:
         pass
+
+
+def export_settings(s):
+    """Settings worth carrying to another computer: no folders."""
+    return {k: v for k, v in s.items() if k in DEFAULT_SETTINGS and k not in ("backup_dir", "seen_version", "selfcheck_at", "bench_model", "gpu_libs_installed")}
+
+
+def import_settings(s, data):
+    """Apply a settings file from export_settings. Unknown or wrongly-typed entries are skipped. Returns how many were applied."""
+    n = 0
+    for k, v in (data or {}).items():
+        if k in export_settings(DEFAULT_SETTINGS) and isinstance(v, type(DEFAULT_SETTINGS[k])) and not isinstance(v, (dict, list)):
+            s[k] = v
+            n += 1
+    return n
 
 
 def where_is_everything():
