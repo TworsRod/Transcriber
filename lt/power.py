@@ -19,3 +19,36 @@ def on_battery():
     except Exception:
         pass
     return False
+
+
+def ram_gb():
+    """Installed memory in GB (0 if it can't be read)."""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+
+            class Mem(ctypes.Structure):
+                _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("a", ctypes.c_ulonglong), ("b", ctypes.c_ulonglong),
+                            ("c", ctypes.c_ulonglong), ("d", ctypes.c_ulonglong), ("e", ctypes.c_ulonglong)]
+            m = Mem()
+            m.len = ctypes.sizeof(Mem)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return round(m.total / 2**30)
+        if sys.platform == "darwin":
+            return round(int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=3).stdout) / 2**30)
+        with open("/proc/meminfo") as f:
+            return round(int(f.readline().split()[1]) / 2**20)
+    except Exception:
+        return 0
+
+
+def recommended_notes_model(gb=None):
+    gb = ram_gb() if gb is None else gb
+    if 0 < gb < 6:
+        return "llama3.2:1b"
+    if gb >= 32:
+        return "qwen2.5:14b"
+    if gb >= 16:
+        return "qwen2.5:7b"
+    return "llama3.2:3b"

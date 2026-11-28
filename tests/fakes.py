@@ -99,6 +99,7 @@ def install(root, pace=0.25):
     engine.load_model = lambda name, progress=lambda m: None: Model()
     llm.generate = fake_generate
     llm.check_model = lambda m: None
+    llm.models = lambda: ["llama3.2:3b"]
     from datetime import datetime, timedelta
     now = datetime.now()
     seeds = [("ACC201", "Lease accounting: IFRS 16", now - timedelta(hours=3), True),

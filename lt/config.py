@@ -35,6 +35,11 @@ DEFAULT_SETTINGS = {
     "bench_model": "",
     "accent": "",
     "reduce_noise": False,
+    "backup_dir": "",
+    "onboarded": False,
+    "ui_text": "normal",
+    "ui_contrast": False,
+    "ui_theme": "auto",
 }
 
 
