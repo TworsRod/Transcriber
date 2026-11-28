@@ -285,3 +285,17 @@ html[data-contrast="high"] .btn, html[data-contrast="high"] .search, html[data-c
 .job-msg { margin: 2px 0; color: var(--muted); font-size: .85rem; }
 .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 4px 0; }
 .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+
+.chapters { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; background: var(--card); }
+.chapters summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+.chapters ol { margin: 6px 0; padding-left: 0; list-style: none; columns: 2 16rem; }
+.chapters li { margin: 4px 0; break-inside: avoid; }
+.chapters .ct { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+.chap-none { margin: 8px 0; }
+
+.slide-note { font-size: .85rem; color: var(--muted); max-width: 22rem; }
+.slides { display: grid; gap: 22px; }
+.slide { margin: 0; }
+.slide img { width: 100%; max-width: 46rem; border: 1px solid var(--line); border-radius: 8px; display: block; margin: 6px 0; }
+.slide figcaption { max-width: 46rem; }
+.slide-t { font-variant-numeric: tabular-nums; font-weight: 600; }

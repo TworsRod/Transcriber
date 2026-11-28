@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from . import slides as slides_mod
 from . import backup, config, exporters, llm, maintenance, projects, rag, store, trash
 
 WEB_DIR = config.APP_DIR / "web"
@@ -82,6 +83,8 @@ class AppState:
         self.starting = False
         self.cancel_flags = {}
         self.gates = {"heavy": threading.Semaphore(1 if (os.cpu_count() or 4) < 8 else 2), "ai": threading.Semaphore(1)}
+        self.tray_on = False       # a corner-of-the-screen icon keeps the app running after the window closes
+        self.slides, self.slide_status = None, ""
         self.phone = None          # phone-as-microphone sharing (see lt/phone.py)
         self.last_partial, self.last_status = "", ""
         self.jobs = {}             # id -> dict
@@ -128,7 +131,7 @@ class AppState:
 
     # ---- background jobs (notes, translate, import...)
     # Heavy jobs use the speech model and the processor; AI jobs use Ollama. Each kind takes turns so the computer isn't swamped.
-    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "notes": "ai", "translate": "ai", "terms": "ai"}
+    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai"}
     CANCELLABLE = {"import"}
 
     def start_job(self, kind, sid, fn):
@@ -242,7 +245,7 @@ class AppState:
             name = "small"
         return name
 
-    def start_recording(self, use_computer, use_mic, module, template=None, only=None):
+    def start_recording(self, use_computer, use_mic, module, template=None, only=None, slides=False):
         from . import engine as eng
         if self.recording or self.starting:
             raise ApiError("Already recording.")
@@ -261,6 +264,7 @@ class AppState:
         s = self.settings
         if not only:
             s["use_computer"], s["use_mic"], s["module"] = bool(use_computer), bool(use_mic), module
+            s["capture_slides"] = bool(slides)
             self.save_settings()
         lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
         translate = bool(s.get("translate_to_en"))
@@ -288,6 +292,8 @@ class AppState:
             try:
                 e.start(sources, model_name, lang, translate, glossary, bool(s.get("live_typing", True)))
                 self.starting = False
+                if slides:
+                    self._start_slides(sess, e)
                 if saving:
                     self.hub.publish("toast", level="info", text="On battery, so live typing is gentler. Plug in for faster typing.")
                 if e.model is not None and not s.get("bench_model") and model_name in ("small", "base"):
@@ -299,6 +305,22 @@ class AppState:
                 self.hub.publish("recording", state="error", text=f"Couldn't start: {ex}")
         threading.Thread(target=go, daemon=True).start()
         return sess
+
+    def _start_slides(self, sess, e):
+        from . import slides as sl, windowcap
+        if not windowcap.supported():
+            self.hub.publish("toast", level="info", text="Slide capture works on Windows and Mac only.")
+            return
+
+        def on_status(text):
+            self.slide_status = text
+            self.hub.publish("slides", text=text)
+            if "Heads-up" in text:
+                self.hub.publish("toast", level="info", text="The lesson is in a browser. Keep it in its own window so other tabs aren't captured.")
+        self.slide_status = ""
+        self.slides = sl.SlideWatcher(sess.folder, lambda: time.time() - e.t_start, on_status).start()
+        sess.meta["slides"] = True
+        sess.save()
 
     def _speed_check(self, model, name):
         """Once: time the model. If this computer is too slow for it, use a smaller one from next time."""
@@ -398,6 +420,11 @@ class AppState:
 
         def go():
             try:
+                if self.slides:
+                    self.slides.stop()
+                    self.slides = None
+                    self.slide_status = ""
+                    self.hub.publish("slides", text="")
                 if e:
                     e.stop()
             except Exception as ex:
@@ -445,9 +472,36 @@ class AppState:
             notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine,
                                    on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
             sess.save_notes(notes + "\n", force=True)
+            if self.settings.get("auto_chapters", True):
+                try:
+                    progress("Finding chapters...")
+                    self._write_chapters(sess, model)
+                except Exception:
+                    pass  # chapters are a bonus: never fail the notes because of them
             self.backup_now()
             return "ok"
         return self.start_job("notes", sid, fn)
+
+    def _write_chapters(self, sess, model):
+        dur = max([g["t1"] for g in sess.segments] or [0])
+        chapters = llm.make_chapters(list(sess.segments), dur, model, sess.meta.get("template", "lecture"))
+        sess.write_text("chapters.json", json.dumps(chapters))
+        return chapters
+
+    def make_chapters(self, sid):
+        sess = self.session(sid)
+        if not sess.segments:
+            raise ApiError("There's nothing to split into chapters yet.")
+        model = self.notes_model()
+
+        def fn(progress):
+            llm.check_model(model)
+            progress("Finding chapters...")
+            chapters = self._write_chapters(sess, model)
+            if not chapters:
+                raise RuntimeError("I couldn't find clear chapters in this one. It may be too short.")
+            return len(chapters)
+        return self.start_job("chapters", sid, fn)
 
     def translate(self, sid, language):
         sess = self.session(sid)
@@ -491,6 +545,13 @@ def open_folder(path):
         subprocess.run(["open", path])
     else:
         subprocess.run(["xdg-open", path])
+
+
+def _read_json(sess, name, default=None):
+    try:
+        return json.loads(sess.read_text(name) or "null") or ([] if default is None else default)
+    except ValueError:
+        return [] if default is None else default
 
 
 def _wake_ollama(model):
@@ -705,7 +766,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["record", "start"] and m == "POST":
             b = self._body_json()
             sess = a.start_recording(bool(b.get("computer")), bool(b.get("mic")), (b.get("module") or "").strip(),
-                                     b.get("template"))
+                                     b.get("template"), slides=bool(b.get("slides")))
             return self._json({"id": sess.folder.name})
         if parts == ["record", "stop"] and m == "POST":
             return self._json({"id": a.stop_recording()})
@@ -894,7 +955,7 @@ class Handler(BaseHTTPRequestHandler):
             "data_dir": str(config.DATA_DIR),
             "where": [[label, str(p)] for label, p in config.where_is_everything()],
             "platform": sys.platform, "templates": {k: v[0] for k, v in llm.TEMPLATES.items()},
-            "recovered": recovered,
+            "recovered": recovered, "slide_status": a.slide_status,
         }
 
     def _module_names(self):
@@ -942,6 +1003,8 @@ class Handler(BaseHTTPRequestHandler):
                 "people": projects.Project(s.meta.get("module", "")).people,
                 "writing_notes": a.busy_with(sid, "notes"),
                 "flags": s.meta.get("flags", []),
+                "chapters": _read_json(s, "chapters.json"),
+                "slides": slides_mod.load(s.folder),
             })
         if rest == ["meta"] and m == "POST":
             b = self._body_json()
@@ -953,6 +1016,13 @@ class Handler(BaseHTTPRequestHandler):
             s.save()
             self.app.hub.publish("sessions")
             return self._json({"ok": True})
+        if len(rest) == 2 and rest[0] == "slide" and m == "GET":
+            f = rest[1]
+            if not re.fullmatch(r"slide_\d{3}\.jpg", f) or not (s.folder / "slides" / f).is_file():
+                raise ApiError("Couldn't find that.", 404)
+            return self._send(200, (s.folder / "slides" / f).read_bytes(), "image/jpeg")
+        if rest == ["chapters"] and m == "POST":
+            return self._json(self.app.make_chapters(sid))
         if rest == ["mynotes"] and m == "POST":
             s.write_text("my_notes.md", self._body_json().get("text", ""))
             return self._json({"ok": True})
@@ -1255,7 +1325,7 @@ def watch_window(state, httpd, grace=25):
             time.sleep(2)
             idle = state.hub.connected == 0 and time.time() - state.hub.last_seen > grace
             busy = state.recording or state.starting or any(not j["done"] for j in state.jobs.values())
-            if idle and not busy:
+            if idle and not busy and not state.tray_on:
                 state.quit_event.set()
             if not busy:
                 from . import engine

@@ -42,6 +42,9 @@ DEFAULT_SETTINGS = {
     "ui_theme": "auto",
     "check_updates": True,
     "use_gpu": "auto",
+    "auto_chapters": True,
+    "capture_slides": False,
+    "tray": True,
 }
 
 

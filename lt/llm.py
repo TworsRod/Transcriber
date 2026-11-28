@@ -260,3 +260,56 @@ def pull(model, progress=lambda m: None):
                     progress(f"{model}: {d.get('status', '')}")
     except urllib.error.URLError as e:
         raise OllamaError("Ollama isn't running. Open the Ollama app, then try again.") from e
+
+
+CHAPTERS_PROMPT = """Below is a {kind} transcript with a time stamp at the start of each block.
+Split it into {lo} to {hi} chapters, one for each change of topic. For each chapter give its start time and a short plain title (2 to 6 words).
+Use only times that appear in the transcript. Output only lines in exactly this form, in time order:
+MM:SS | Title
+
+Transcript:
+{text}
+"""
+
+
+def _stamp(t):
+    t = int(t)
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+def chapter_blocks(segments, duration):
+    """Compress a long transcript into time-stamped blocks the AI can read in one go."""
+    n = int(min(60, max(8, duration // 60)))
+    width = max(duration / n, 1)
+    blocks = {}
+    for g in segments:
+        blocks.setdefault(int(g["t0"] // width), []).append(g["text"])
+    return "\n".join(f"[{_stamp(i * width)}] {' '.join(' '.join(t).split()[:50])}" for i, t in sorted(blocks.items()))
+
+
+def parse_chapters(reply, duration):
+    """'MM:SS | Title' lines -> [{'t': seconds, 'title': str}], in order, inside the recording."""
+    import re
+    out = []
+    for line in reply.splitlines():
+        m = re.match(r"^\W*(\d{1,3}):(\d{2})(?::(\d{2}))?[*\]]*\s*[|\-\u2013:]\s*(.+?)\s*$", line)
+        if not m:
+            continue
+        a, b, c = int(m.group(1)), int(m.group(2)), m.group(3)
+        t = a * 3600 + b * 60 + int(c) if c else a * 60 + b
+        title = re.sub(r"[*#_`]", "", m.group(4)).strip()[:80]
+        if title and 0 <= t <= duration and (not out or t > out[-1]["t"]):
+            out.append({"t": t, "title": title})
+    if len(out) < 2:
+        return []
+    out[0]["t"] = 0  # the first chapter always starts at the beginning
+    return out[:14]
+
+
+def make_chapters(segments, duration, model, kind="lecture"):
+    if not segments or duration < 180:
+        return []
+    n = max(3, int(duration // 600) + 3)
+    reply = generate(model, CHAPTERS_PROMPT.format(kind=kind.lower(), lo=max(3, n - 2), hi=min(12, n + 3),
+                                                   text=chapter_blocks(segments, duration)), max_tokens=500)
+    return parse_chapters(reply, duration)

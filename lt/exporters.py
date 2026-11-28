@@ -90,6 +90,27 @@ def _page_number(par):
         run._r.append(el)
 
 
+def _docx_slides(doc, session):
+    """Captured lesson slides, each with what was said while it was on screen."""
+    folder = getattr(session, "folder", None)
+    if folder is None:
+        return
+    from docx.shared import Cm
+    from . import slides
+    items = slides.load(folder)
+    if not items:
+        return
+    doc.add_heading("Slides", 1)
+    for i, x in enumerate(items):
+        end = items[i + 1]["t"] if i + 1 < len(items) else float("inf")
+        said = " ".join(g["text"] for g in session.segments if x["t"] - 0.5 <= g["t0"] < end)
+        try:
+            doc.add_picture(str(folder / "slides" / x["file"]), width=Cm(15))
+        except Exception:
+            continue
+        doc.add_paragraph(f"[{fmt_time(x['t'])}] {said}".strip())
+
+
 def to_docx(session, path, notes="", include_transcript=True):
     from docx import Document
     from docx.shared import Pt
@@ -121,6 +142,7 @@ def to_docx(session, path, notes="", include_transcript=True):
             add_runs(doc.add_paragraph(style="List Bullet"), text)
         else:
             add_runs(doc.add_paragraph(), text)
+    _docx_slides(doc, session)
     if include_transcript and session.segments:
         doc.add_heading("Transcript", 1)
         for t, who, text in transcript_lines(session):
