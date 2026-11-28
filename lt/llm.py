@@ -40,6 +40,12 @@ Transcript:
 {text}
 """
 
+SUMMARY_PROMPT = """Below are notes from consecutive parts of one long {kind}. Write a short overall summary (5-8 bullets) of the whole {kind}, using only these notes.
+Output only the bullets.
+
+{text}
+"""
+
 TRANSLATE_PROMPT = """Translate the following text into {language}. Keep the Markdown formatting (headings, bullets, bold) exactly as it is.
 Keep names, numbers and accounting standard names (like IFRS 16) unchanged. Output only the translation, nothing else.
 
@@ -151,7 +157,13 @@ def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=
             on_token(("\n\n" if i > 1 else "") + head)
         notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms), kind=kind.lower(), sections=sections, mine=mine_block(mine)), on_token=on_token)
         out.append(head + notes)
-    return "\n\n".join(out)
+    body = "\n\n".join(out)
+    if len(parts) > 1:  # long session: add an overview on top of the part-by-part notes
+        progress("Writing the overall summary...")
+        words = " ".join(body.split()[:6000])
+        overview = generate(model, SUMMARY_PROMPT.format(kind=kind.lower(), text=words))
+        body = f"# Overall summary\n\n{overview}\n\n" + body
+    return body
 
 
 def rolling_notes(text, model):

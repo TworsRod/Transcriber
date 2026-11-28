@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import config, exporters, llm, projects, rag, store, trash
+from . import config, exporters, llm, maintenance, projects, rag, store, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
@@ -190,7 +190,7 @@ class AppState:
         self.rec_started = time.time()
         self.live_t, self.last_live = 0.0, time.time()
         model_name = self.resolve_model(translate)
-        e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial)
+        e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial, on_level=self._on_level)
         self.engine = e
         glossary = projects.glossary_for(module, s.get("glossary", ""))
         from . import power
@@ -236,6 +236,9 @@ class AppState:
 
     def _on_status(self, msg):
         self.hub.publish("status", text=msg)
+
+    def _on_level(self, label, level):
+        self.hub.publish("level", level=round(level, 2))
 
     def _on_partial(self, label, text):
         self.hub.publish("partial", source=label, text=text)
@@ -580,6 +583,26 @@ class Handler(BaseHTTPRequestHandler):
             job = a.start_job("update", "", lambda progress: "updated" if updater.apply_update(progress=progress)
                               else "same")
             return self._json(job)
+        if parts == ["selftest"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first, then test your setup.")
+            from . import selftest
+            return self._json({"results": selftest.run(a.notes_model(), a.resolve_model(False))})
+        if parts == ["storage"] and m == "GET":
+            return self._json(maintenance.usage())
+        if parts == ["storage", "delete-audio"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first.")
+            days = self._body_json().get("days")
+            return self._json({"freed": maintenance.delete_audio(older_than_days=int(days) if days is not None else 0)})
+        if parts == ["wipe"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first.")
+            if self._body_json().get("confirm") != "DELETE":
+                raise ApiError("Type DELETE to confirm.")
+            maintenance.wipe()
+            a.hub.publish("sessions")
+            return self._json({"ok": True})
         if parts == ["quit"] and m == "POST":
             if a.recording:
                 raise ApiError("Stop recording first.")
@@ -695,6 +718,12 @@ class Handler(BaseHTTPRequestHandler):
             n = diarize.rename_speaker(s, b.get("old", ""), b.get("new", ""))
             projects.Project(s.meta.get("module", "")).add_person(b.get("new", ""))
             return self._json({"renamed": n})
+        if rest == ["delete-audio"] and m == "POST":
+            if live:
+                raise ApiError("Stop recording first.")
+            freed = maintenance.delete_audio(sid=sid)
+            a.hub.publish("sessions")
+            return self._json({"freed": freed})
         if rest == ["delete"] and m == "POST":
             if live:
                 raise ApiError("Stop recording before deleting this note.")

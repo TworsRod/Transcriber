@@ -97,10 +97,14 @@ class Engine:
     PARTIAL_EVERY = 1.0   # seconds between live-typing updates
     SLOW_PARTIAL = 5.0    # if a live-typing update takes longer than this (3 times in a row), switch it off
 
-    def __init__(self, session, on_segment, on_status, on_partial=None):
+    def __init__(self, session, on_segment, on_status, on_partial=None, on_level=None):
         self.session = session
         self.on_segment = on_segment  # (index, segment dict)
         self.on_status = on_status
+        self.on_level = on_level      # (label, loudness 0..1), a few times a second
+        self.peaks = {}
+        self.warned_silent = False
+        self.t_start = 0.0
         self.on_partial = on_partial  # (label, text): the words heard so far, before the sentence is final
         self.partials = False
         self.pending = {}             # label -> (start, audio snapshot), newest only
@@ -138,6 +142,7 @@ class Engine:
             c = threading.Thread(target=self._capture_loop, args=(label, dev), daemon=True)
             c.start()
             self.threads.append(c)
+        self.t_start = time.time()
         self.on_status("Listening...")
 
     def set_glossary(self, glossary):
@@ -165,6 +170,7 @@ class Engine:
                     data = rec.record(numframes=SAMPLE_RATE // 4)
                     block = np.asarray(data, dtype=np.float32).reshape(-1)
                     audio.write_block(writer, block)
+                    self._level(label, block)
                     if time.time() - last_flush > 5:
                         last_flush = time.time()
                         audio.flush_wav(writer)
@@ -193,6 +199,17 @@ class Engine:
             self.on_status(f"Audio problem with '{label}': {e}")
         finally:
             writer.close()
+
+    SILENT = 0.004  # louder than this counts as sound
+
+    def _level(self, label, block):
+        rms = float(np.sqrt(np.mean(block ** 2))) if len(block) else 0.0
+        self.peaks[label] = max(self.peaks.get(label, 0.0), rms)
+        if self.on_level:
+            self.on_level(label, min(1.0, rms * 8))
+        if not self.warned_silent and time.time() - self.t_start > 10 and self.peaks and max(self.peaks.values()) < self.SILENT:
+            self.warned_silent = True  # only if every source is silent, so an idle Zoom track doesn't nag
+            self.on_status("No sound heard yet. Check the right microphone is chosen and not muted.")
 
     def _prompt(self, label):
         return " ".join(p for p in (self.glossary, self.last_text.get(label, "")) if p) or None
