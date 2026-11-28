@@ -646,3 +646,19 @@ def test_log_scrub_hides_install_and_home_folders():
     raw = f'File "{home}\\OneDrive\\My Stuff\\App-main\\lt\\web.py", line 9\nFile "{home}\\AppData\\Python312\\Lib\\socket.py", line 2'
     out = diag.scrub(raw)
     assert "My Stuff" not in out and "OneDrive" not in out and "Zed" not in out and "lt\\web.py" in out
+
+
+def test_com_init_imports_soundcard_first_and_ignores_already_on_answers(monkeypatch):
+    """soundcard fails if COM was already switched on in the thread that first imports it (S_FALSE = 1), so the import must come first."""
+    import threading
+    from lt import audio
+    calls = []
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    monkeypatch.setattr(audio, "import_soundcard", lambda: calls.append("import"))
+    for answer in (1, 0x80010106 - 2 ** 32):  # S_FALSE, RPC_E_CHANGED_MODE
+        monkeypatch.setattr(audio, "_ole32", lambda a=answer: type("O", (), {"CoInitializeEx": staticmethod(lambda *x: calls.append("init") or a)})())
+        calls.clear()
+        t = threading.Thread(target=audio.com_init)
+        t.start()
+        t.join()
+        assert calls == ["import", "init"]

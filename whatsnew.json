@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.21.2",
+    "items": [
+      "Fixed: Computer audio on Windows still couldn't read audio devices (error 0x100000001) in 2.21.1. The audio library is now loaded before Windows audio is switched on, in the order it expects."
+    ]
+  },
+  {
     "v": "2.21.1",
     "items": [
       "Fixed: Computer audio recorded nothing on Windows. The app now switches on Windows' audio system for each part of itself that needs it (error 0x800401f0, shown in Test my setup).",
