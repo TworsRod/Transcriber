@@ -116,6 +116,12 @@ function on(m) {
         else paintInterim();
       }
       break;
+    case "speaker":
+      if (N && N.data.live) {
+        const g = N.data.segments.find((x) => x.source === m.source && Math.abs(x.t0 - m.t0) < 1e-6);
+        if (g && !g.speaker) { g.speaker = m.speaker; if (N.tab === "transcript") debouncedPaintTranscript(); }
+      }
+      break;
     case "live_notes": if (N && N.id === m.id) { N.data.live_notes = m.text; paintNotes(); } break;
     case "notes_start": if (N && N.id === m.id) { N.data.notes = ""; N.streaming = true; N.tab = "notes"; paintAll(); } break;
     case "notes_delta": if (N && N.id === m.id) { N.data.notes += m.text; N.streaming = true; schedulePaintNotes(); } break;
@@ -173,6 +179,7 @@ function onJob(j) {
     if (j.cancelled) toast("Stopped.", "info", 2500);
   }
 }
+const debouncedPaintTranscript = debounce(() => { if (!document.querySelector(".who-edit")) paintTranscript(); }, 600);
 const debouncedReload = debounce(() => reloadNote().then(() => { paintTranscript(); paintBar(); }), 1500);
 
 /* ---------- loading */
@@ -834,7 +841,8 @@ function settingsView() {
     <label class="check"><input type="checkbox" id="live_typing" ${s.live_typing ? "checked" : ""}><span>Show words as they're spoken<small>Uses a bit more processing. It switches itself off if your computer can't keep up.</small></span></label>
     <label class="check"><input type="checkbox" id="translate_to_en" ${s.translate_to_en ? "checked" : ""}><span>Translate speech into English<small>For lectures in another language. Set the language above to what's being spoken.</small></span></label>
     <div class="field"><label for="accent">Accent</label>${sel("accent", [["", "Standard"], ["singapore", "Singapore English (Singlish)"]], s.accent || "")}<span class="hint">Helps with lah, lor, HDB, MRT and other local words.</span></div>
-    <div data-level="adv"><label class="check"><input type="checkbox" id="reduce_noise" ${s.reduce_noise ? "checked" : ""}><span>Reduce background noise<small>Turns down steady hum and fans before listening. Try it in noisy rooms. Uses a little more processing.</small></span></label></div>
+    <div data-level="adv"><label class="check"><input type="checkbox" id="live_speakers" ${s.live_speakers ? "checked" : ""}><span>Show speaker labels while recording<small>Labels each voice as Speaker 1, 2 and so on, and you can click one to rename it. Needs a small download. Uses a little more processing and switches itself off if your computer can't keep up. Stop then does a fuller pass, keeping your names.</small></span></label>
+    <label class="check"><input type="checkbox" id="reduce_noise" ${s.reduce_noise ? "checked" : ""}><span>Reduce background noise<small>Turns down steady hum and fans before listening. Try it in noisy rooms. Uses a little more processing.</small></span></label></div>
     <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to this.</span></div>
   </section>
   <section class="section"><h2>Display</h2>
@@ -891,7 +899,8 @@ function settingsView() {
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
   ["language", "notes_model", "whisper_model", "glossary", "template", "accent", "backup_dir", "ui_text", "ui_theme"].forEach((k) => save(k, (el) => el.value));
   $("#tray").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("tray").then((ok) => { if (ok) toast("Done. The icon appears next time you open the app.", "info", 6000); else { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
-  ["live_typing", "translate_to_en", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
+  $("#live_speakers").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("speakers").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
+  ["live_speakers", "live_typing", "translate_to_en", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
   const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});

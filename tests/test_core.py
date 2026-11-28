@@ -573,3 +573,39 @@ def test_name_a_source_applies_now_and_to_new_lines(tmp_path):
     assert s.segments[-1]["speaker"] == "Rod"
     assert diarize.name_source(s, "Mic", "Rod B") == 2  # renaming again changes all of that input's lines
     assert [g["speaker"] for g in s.segments] == ["Rod B", "", "Rod B"]
+
+
+def test_live_clusterer_groups_voices_and_carries_names():
+    import numpy as np
+    from lt import diarize, livespk
+    rng = np.random.default_rng(1)
+    a, b = rng.normal(size=64), rng.normal(size=64)
+    c = livespk.Clusterer()
+    ids = [c.assign(v + rng.normal(scale=0.2, size=64)) for v in (a, b, a, a, b)]
+    assert ids == [0, 1, 0, 0, 1]
+    capped = livespk.Clusterer(max_speakers=2)
+    assert [capped.assign(rng.normal(size=64)) for _ in range(6)].count(2) == 0  # never more people than the cap
+    # after Stop, a new "Speaker k" takes the name the student chose for the person who mostly fills it
+    segs = [{"t0": 0, "t1": 10, "speaker": "Speaker 1"}, {"t0": 10, "t1": 20, "speaker": "Speaker 2"}, {"t0": 20, "t1": 30, "speaker": "Speaker 1"}]
+    old = [(0, 10, "Alex"), (10, 20, "Speaker 2"), (20, 30, "Alex")]
+    assert diarize.carry_names(old, segs) == {"Speaker 1": "Alex"}
+    assert [g["speaker"] for g in segs] == ["Alex", "Speaker 2", "Alex"]
+    split = [{"t0": 0, "t1": 10, "speaker": "Speaker 1"}]  # no name dominates: nothing is carried
+    assert diarize.carry_names([(0, 3, "Alex"), (3, 10, "Sam")], split) == {"Speaker 1": "Sam"}
+    even = [{"t0": 0, "t1": 10, "speaker": "Speaker 1"}]
+    assert diarize.carry_names([(0, 5, "Alex"), (5, 10, "Sam")], even) == {} and even[0]["speaker"] == "Speaker 1"
+
+
+def test_live_speaker_label_lands_on_the_right_line(tmp_path):
+    from types import SimpleNamespace
+    from lt import state, store
+    s = store.Session.create(module="", language="en")
+    s.add_segment(0.0, 3.0, "hello there", source="Mic")
+    s.add_segment(3.0, 6.0, "hi back", source="Call")
+    seen = []
+    fake = SimpleNamespace(hub=SimpleNamespace(publish=lambda *a, **k: seen.append(k)))
+    state.AppState._on_speaker(fake, s, "Call", 3.0, "Speaker 1")
+    state.AppState._on_speaker(fake, s, "Mic", 0.0, "Speaker 2")
+    s.segments[0]["speaker"] = "Rod"  # a name the student typed in the meantime is never overwritten
+    state.AppState._on_speaker(fake, s, "Mic", 0.0, "Speaker 3")
+    assert [g.get("speaker") for g in s.segments] == ["Rod", "Speaker 1"] and len(seen) == 2

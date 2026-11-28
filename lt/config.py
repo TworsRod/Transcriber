@@ -29,6 +29,7 @@ DEFAULT_SETTINGS = {
     "glossary": "",
     "translate_to_en": False,
     "live_typing": True,
+    "live_speakers": False,
     "live_notes_min": 0,
     "use_computer": True,
     "use_mic": True,

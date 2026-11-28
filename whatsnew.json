@@ -1,5 +1,12 @@
 [
   {
+    "v": "2.21.0",
+    "items": [
+      "New: speaker labels while you record. Turn on 'Show speaker labels while recording' in Settings (Advanced). Voices show as Speaker 1, 2 and so on, and you can click one to rename it.",
+      "It needs the speaker add-on and a one-off download of about 33 MB, and it switches itself off if your computer can't keep up. When you stop, a fuller pass tidies the labels and keeps the names you chose."
+    ]
+  },
+  {
     "v": "2.20.0",
     "items": [
       "Click a speaker's name right in the transcript to rename them. It works while recording too, and typing an existing name merges two speakers."

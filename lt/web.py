@@ -602,6 +602,8 @@ class Handler(BaseHTTPRequestHandler):
                 n = diarize.name_source(s, str(b["source"]), b.get("new", ""))
             else:
                 n = diarize.rename_speaker(s, b.get("old", ""), b.get("new", ""))
+                if live and a.live_spk:
+                    a.live_spk.rename(b.get("old", ""), b.get("new", "").strip())
             projects.Project(s.meta.get("module", "")).add_person(b.get("new", ""))
             return self._json({"renamed": n})
         if rest == ["delete-audio"] and m == "POST":

@@ -145,6 +145,7 @@ class Engine:
     def __init__(self, session, on_segment, on_status, on_partial=None, on_level=None):
         self.session = session
         self.on_segment = on_segment  # (index, segment dict)
+        self.on_audio = None  # (samples, source, start) after each finished sentence; used for live speaker labels
         self.on_status = on_status
         self.on_level = on_level      # (label, loudness 0..1), a few times a second
         self.peaks = {}
@@ -339,6 +340,8 @@ class Engine:
                     self.last_text[label] = text[-200:]
                     idx = self.session.add_segment(start, end, text, source=label)
                     self.on_segment(idx, self.session.segments[idx])
+                    if self.on_audio:
+                        self.on_audio(chunk, label, start)
                 elif self.on_partial:
                     self.on_partial(label, "")
             except Exception as e:

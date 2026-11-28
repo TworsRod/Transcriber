@@ -69,6 +69,7 @@ class AppState:
         self.hub = Hub()
         self.settings = config.load_settings()
         self.engine = None
+        self.live_spk = None
         self.rec = None            # the Session being recorded
         self.rec_started = 0.0
         self.starting = False
@@ -296,6 +297,7 @@ class AppState:
                     self.hub.publish("toast", level="info", text="On battery, so live typing is gentler. Plug in for faster typing.")
                 if e.model is not None and not s.get("bench_model") and model_name in ("small", "base"):
                     self._speed_check(e.model, model_name)
+                self._start_live_speakers(sess, e)
                 self.hub.publish("recording", state="on", id=sess.folder.name, started=self.rec_started)
             except Exception as ex:
                 self.starting = False
@@ -377,6 +379,38 @@ class AppState:
         self.last_partial = text
         self.hub.publish("partial", source=label, text=text)
 
+    def _start_live_speakers(self, sess, e):
+        """Speaker labels while recording. Only if the student turned it on and the speakers add-on is installed; never asks mid-recording."""
+        if not self.settings.get("live_speakers") or not extras.have("speakers"):
+            return
+
+        def go():
+            try:
+                from . import diarize, livespk
+                _, emb = diarize.ensure_models()
+                if self.rec is not sess:
+                    return
+                live = livespk.LiveSpeakers(emb, lambda src, t0, name: self._on_speaker(sess, src, t0, name), on_off=lambda: self.hub.publish(
+                    "toast", level="info", text="Live speaker labels switched off: this computer is too slow for them. Stop will still work out the speakers."))
+                self.live_spk = live
+                sess.meta["live_speakers"] = True
+
+                def feed(chunk, label, start):
+                    if not (sess.meta.get("source_names") or {}).get(label):  # an input the student already named is one person
+                        live.submit(chunk, label, start)
+                e.on_audio = feed
+            except Exception:
+                self.hub.publish("toast", level="info", text="Live speaker labels couldn't start. Stop will still work out the speakers.")
+        threading.Thread(target=go, daemon=True).start()
+
+    def _on_speaker(self, sess, source, t0, name):
+        with sess._lock:
+            seg = next((g for g in reversed(sess.segments) if g.get("source") == source and abs(g["t0"] - t0) < 1e-6), None)
+            if seg is None or seg.get("speaker"):
+                return
+            seg["speaker"] = name
+        self.hub.publish("speaker", t0=t0, source=source, speaker=name)
+
     def _on_segment(self, idx, seg):
         self.hub.publish("segment", index=idx, segment=seg)
         self._maybe_live_notes()
@@ -427,10 +461,20 @@ class AppState:
                     e.stop()
             except Exception as ex:
                 self.hub.publish("toast", level="error", text=f"Something went wrong while saving: {ex}")
+            live, self.live_spk = self.live_spk, None
+            if live:
+                live.close()
+            refine = bool(sess.meta.pop("live_speakers", False)) and sess.segments
             sess.save()
             self.rec, self.engine = None, None
             self.hub.publish("recording", state="off", id=sid)
             self.hub.publish("sessions")
+            if refine and sess.has_audio:  # a fuller pass over the saved audio; names the student chose are kept
+                try:
+                    from . import diarize
+                    self.start_job("speakers", sid, lambda progress: diarize.label_session(sess, None, progress))
+                except Exception:
+                    pass
             if sess.segments and self.settings.get("auto_notes", True):
                 self.make_notes(sid, quiet=True)
             else:
