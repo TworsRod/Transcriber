@@ -17,8 +17,12 @@ def _path(root):
 
 def _open(root):
     db = sqlite3.connect(str(_path(root)), timeout=10, check_same_thread=False)
-    db.execute("CREATE TABLE IF NOT EXISTS files (sid TEXT PRIMARY KEY, stamp TEXT)")
-    db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS lines USING fts5(text, sid UNINDEXED, idx UNINDEXED, tokenize='unicode61 remove_diacritics 2')")
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS files (sid TEXT PRIMARY KEY, stamp TEXT)")
+        db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS lines USING fts5(text, sid UNINDEXED, idx UNINDEXED, tokenize='unicode61 remove_diacritics 2')")
+    except Exception:
+        db.close()  # Windows can't delete a file that is still open
+        raise
     return db
 
 
