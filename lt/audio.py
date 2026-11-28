@@ -1,0 +1,169 @@
+"""Audio helpers: finding devices, cutting speech into chunks, WAV files, playback."""
+import os
+import threading
+import wave
+
+import numpy as np
+
+from .config import SAMPLE_RATE
+
+
+def import_soundcard():
+    import soundcard as sc  # imported late so the app can show a friendly error
+    return sc
+
+
+def list_sources():
+    """Return (computer_audio_sources, microphones) as {label: soundcard device}."""
+    sc = import_soundcard()
+    computer, mics = {}, {}
+    try:  # Windows can record its own speakers ('loopback') with no extra software
+        for spk in sc.all_speakers():
+            computer[f"{spk.name} (computer audio)"] = sc.get_microphone(spk.name, include_loopback=True)
+    except Exception:
+        pass
+    for m in sc.all_microphones(include_loopback=False):
+        mics[m.name] = m
+    for name, m in mics.items():  # Mac: BlackHole etc. show up as an input
+        if "blackhole" in name.lower() or "loopback" in name.lower():
+            computer[f"{name} (computer audio)"] = m
+    return computer, mics
+
+
+class Segmenter:
+    """Cuts a continuous audio stream into speech chunks at pauses. Tracks start times."""
+
+    def __init__(self, min_s=3.0, max_s=14.0, pause_s=0.6, silence_rms=0.006):
+        self.buf = np.zeros(0, dtype=np.float32)
+        self.consumed = 0  # samples already handed out (or dropped) before buf
+        self.min_n = int(min_s * SAMPLE_RATE)
+        self.max_n = int(max_s * SAMPLE_RATE)
+        self.pause_n = int(pause_s * SAMPLE_RATE)
+        self.silence_rms = silence_rms
+
+    def feed(self, block):
+        """Add audio; return (start_seconds, chunk) to transcribe, or None."""
+        self.buf = np.concatenate([self.buf, block])
+        if len(self.buf) < self.min_n:
+            return None
+        tail = self.buf[-self.pause_n:]
+        paused = float(np.sqrt(np.mean(tail ** 2))) < self.silence_rms
+        if paused or len(self.buf) >= self.max_n:
+            return self.flush()
+        return None
+
+    def flush(self):
+        chunk, self.buf = self.buf, np.zeros(0, dtype=np.float32)
+        start = self.consumed / SAMPLE_RATE
+        self.consumed += len(chunk)
+        if len(chunk) < SAMPLE_RATE * 0.5:
+            return None
+        if float(np.sqrt(np.mean(chunk ** 2))) < self.silence_rms * 0.5:
+            return None
+        return start, chunk
+
+
+def open_wav_writer(path):
+    w = wave.open(str(path), "wb")
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(SAMPLE_RATE)
+    return w
+
+
+def write_block(w, block):
+    w.writeframes((np.clip(block, -1, 1) * 32767).astype("<i2").tobytes())
+
+
+def write_wav(path, samples):
+    w = open_wav_writer(path)
+    try:
+        write_block(w, np.asarray(samples, dtype=np.float32))
+    finally:
+        w.close()
+
+
+def mix_wavs(paths, out_path):
+    """Combine several mono 16 kHz WAVs into one (sums them, clipped). Deletes the inputs."""
+    paths = [p for p in paths if os.path.exists(p)]
+    if not paths:
+        return False
+    if len(paths) == 1:
+        os.replace(paths[0], out_path)
+        return True
+    readers = [wave.open(str(p), "rb") for p in paths]
+    out = open_wav_writer(out_path)
+    try:
+        step = SAMPLE_RATE * 30
+        while True:
+            blocks = [np.frombuffer(r.readframes(step), dtype="<i2").astype(np.float32) / 32768 for r in readers]
+            n = max(len(b) for b in blocks)
+            if n == 0:
+                break
+            mix = np.zeros(n, dtype=np.float32)
+            for b in blocks:
+                mix[:len(b)] += b
+            write_block(out, mix)
+    finally:
+        for r in readers:
+            r.close()
+        out.close()
+    for p in paths:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    return True
+
+
+def wav_duration(path):
+    with wave.open(str(path), "rb") as r:
+        return r.getnframes() / r.getframerate()
+
+
+class Player:
+    """Plays part of a session's audio from a chosen time. One thing plays at a time."""
+
+    def __init__(self, on_position=None, on_error=None):
+        self.on_position = on_position
+        self.on_error = on_error
+        self._stop = threading.Event()
+        self._thread = None
+
+    def play(self, path, start_s):
+        self.stop()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, args=(str(path), float(start_s), self._stop), daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        t = self._thread
+        if t and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=2)
+
+    @property
+    def playing(self):
+        return bool(self._thread and self._thread.is_alive() and not self._stop.is_set())
+
+    def _run(self, path, start_s, stop):
+        try:
+            sc = import_soundcard()
+            spk = sc.default_speaker()
+            with wave.open(path, "rb") as r, spk.player(samplerate=r.getframerate(), channels=1) as out:
+                rate = r.getframerate()
+                r.setpos(min(int(start_s * rate), r.getnframes()))
+                pos = start_s
+                step = rate // 2
+                while not stop.is_set():
+                    raw = r.readframes(step)
+                    if not raw:
+                        break
+                    data = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
+                    out.play(data)
+                    pos += len(data) / rate
+                    if self.on_position:
+                        self.on_position(pos)
+        except Exception as e:
+            if self.on_error:
+                self.on_error(str(e))

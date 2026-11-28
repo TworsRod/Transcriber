@@ -43,8 +43,9 @@ python -m pip install --upgrade pip
 if errorlevel 1 goto :fail
 pip install --only-binary=:all: -r requirements.txt
 if errorlevel 1 goto :fail
+call make_shortcut_windows.bat
 echo.
-echo Setup done. Double-click "start_windows.bat" to open the app.
+echo Setup done. Open "Live Transcriber" from your Desktop (or double-click start_windows.bat).
 pause
 exit /b 0
 
