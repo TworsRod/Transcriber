@@ -1,7 +1,7 @@
 """Speaker-separation check (DER). Needs the sherpa-onnx test clips and pyannote sample.wav/.rttm in /tmp/dz (public data); see the numbers in the v2.19.0 release notes. Usage: diar_bench.py <segmentation.onnx> <embedding.onnx> <threshold>"""
 import sys, wave, itertools, random, json
 import numpy as np
-sys.path.insert(0, "/home/user/transcriber")
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent))
 from lt import diarize
 D = "/tmp/dz/"
 def rd(p):
