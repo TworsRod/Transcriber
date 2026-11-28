@@ -1,0 +1,585 @@
+"""The app's working parts: the running state (recording, jobs, settings) and the helpers around it. The web server in web.py uses these."""
+import json
+import os
+import queue
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import traceback
+
+from . import backup, config, extras, llm, projects, rag, store, trash
+
+WEB_DIR = config.APP_DIR / "web"
+MAX_JSON = 2_000_000
+
+
+class ApiError(Exception):
+    def __init__(self, message, status=400, needs=""):
+        super().__init__(message)
+        self.status = status
+        self.needs = needs  # an optional add-on the page can offer to download
+
+
+# --------------------------------------------------------------------------- events
+class Hub:
+    """Pushes live updates (words being typed, progress) to the open window."""
+
+    def __init__(self):
+        self.clients = []
+        self.lock = threading.Lock()
+        self.last_seen = time.time()
+
+    def subscribe(self):
+        q = queue.Queue(maxsize=500)
+        with self.lock:
+            self.clients.append(q)
+        return q
+
+    def unsubscribe(self, q):
+        with self.lock:
+            if q in self.clients:
+                self.clients.remove(q)
+            self.last_seen = time.time()
+
+    def publish(self, _type, **data):
+        msg = json.dumps({"type": _type, **data}, ensure_ascii=False)
+        with self.lock:
+            for q in self.clients:
+                try:
+                    q.put_nowait(msg)
+                except queue.Full:
+                    pass  # a stalled window just misses a few live updates
+
+    @property
+    def connected(self):
+        with self.lock:
+            return len(self.clients)
+
+
+# --------------------------------------------------------------------------- the app
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "x"
+
+
+class AppState:
+    def __init__(self):
+        self.hub = Hub()
+        self.settings = config.load_settings()
+        self.engine = None
+        self.rec = None            # the Session being recorded
+        self.rec_started = 0.0
+        self.starting = False
+        self.cancel_flags = {}
+        self.gates = {"heavy": threading.Semaphore(1 if (os.cpu_count() or 4) < 8 else 2), "ai": threading.Semaphore(1)}
+        self.tray_on = False       # a corner-of-the-screen icon keeps the app running after the window closes
+        self.slides, self.slide_status = None, ""
+        self.phone = None          # phone-as-microphone sharing (see lt/phone.py)
+        self.last_partial, self.last_status = "", ""
+        self.jobs = {}             # id -> dict
+        self.job_lock = threading.Lock()
+        self.live_busy = False
+        self.live_t = 0.0
+        self.last_live = 0.0
+        self.sources = None        # cached (computer, mics)
+        self.token = secrets.token_urlsafe(24)
+        self.update_info = None
+        self.quit_event = threading.Event()
+        self.restart = False       # quit, then start the app again (after an update)
+        self.recovered = []        # recordings that were cut short last time and have been rescued
+
+    # ---- helpers
+    @property
+    def recording(self):
+        return self.rec is not None
+
+    def save_settings(self):
+        config.save_settings(self.settings)
+
+    def session(self, sid):
+        if self.rec is not None and self.rec.folder.name == sid:
+            return self.rec  # the live one, so edits and text stay in step
+        if not re.fullmatch(r"[\w.\-]+", sid or ""):
+            raise ApiError("Couldn't find that.", 404)
+        folder = config.DATA_DIR / sid
+        if not (folder / "meta.json").exists():
+            raise ApiError("That note no longer exists.", 404)
+        return store.Session.load(folder)
+
+    def devices(self, refresh=False):
+        if self.sources is None or refresh:
+            from . import audio
+            try:
+                self.sources = audio.list_sources()
+            except Exception as e:
+                self.sources = ({}, {})
+                self.hub.publish("toast", level="error", text=f"Couldn't read your audio devices: {e}")
+        return self.sources
+
+    def glossary(self, module):
+        """Words to help the speech engine: the module's key terms plus the student's own glossary and accent."""
+        return projects.glossary_for(module, self.settings.get("glossary", ""), accent=self.settings.get("accent", ""))
+
+    def notes_model(self):
+        return (self.settings.get("notes_model") or "llama3.2:3b").strip()
+
+    # ---- background jobs (notes, translate, import...)
+    # Heavy jobs use the speech model and the processor; AI jobs use Ollama. Each kind takes turns so the computer isn't swamped.
+    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai"}
+    CANCELLABLE = {"import"}
+
+    def start_job(self, kind, sid, fn):
+        jid = secrets.token_hex(4)
+        cls = self.JOB_CLASS.get(kind)
+        job = {"id": jid, "kind": kind, "session": sid, "message": "Starting...", "done": False, "error": "",
+               "state": "queued" if cls else "running", "cancelled": False, "started": time.time()}
+        ev = threading.Event()
+        with self.job_lock:
+            self.jobs[jid] = job
+            self.cancel_flags[jid] = ev
+            for old in [k for k, j in self.jobs.items() if j["done"] and time.time() - j.get("ended", 0) > 3600]:
+                self.jobs.pop(old, None)
+                self.cancel_flags.pop(old, None)
+
+        def progress(msg):
+            job["message"] = msg
+            self.hub.publish("job", **job)
+        progress.cancelled = ev.is_set
+
+        def wait_turn():
+            gate = self.gates[cls]
+            while True:
+                if ev.is_set():
+                    return False
+                if cls == "heavy" and (os.cpu_count() or 4) < 8 and (self.recording or self.starting):
+                    progress("Waiting until the recording ends, so live typing stays smooth.")
+                    ev.wait(1)
+                    continue
+                if gate.acquire(timeout=0.5):
+                    return True
+                if job["message"] != "Waiting for its turn...":
+                    progress("Waiting for its turn...")
+
+        def run():
+            got = False
+            try:
+                if cls:
+                    got = wait_turn()
+                    if not got:
+                        job["cancelled"], job["result"] = True, "cancelled"
+                if not cls or got:
+                    job["state"] = "running"
+                    progress("Starting...")
+                    job["result"] = fn(progress)
+                    if ev.is_set():
+                        job["cancelled"] = True
+            except llm.OllamaError as e:
+                job["error"] = str(e)
+            except Exception as e:  # shown to the user in plain words
+                job["error"] = str(e) or e.__class__.__name__
+                traceback.print_exc()
+            finally:
+                if got:
+                    self.gates[cls].release()
+            if job["cancelled"] and kind == "import" and sid:
+                try:  # stopped before anything was written: don't leave an empty note behind
+                    sess = self.session(sid)
+                    if not sess.segments:
+                        trash.move_to_trash(sess.folder)
+                except Exception:
+                    pass
+            job["done"], job["ended"] = True, time.time()
+            self.hub.publish("job", **job)
+            self.hub.publish("sessions")
+        self.hub.publish("job", **job)
+        threading.Thread(target=run, daemon=True).start()
+        return job
+
+    def cancel_job(self, jid):
+        job, ev = self.jobs.get(jid), self.cancel_flags.get(jid)
+        if not job or job["done"]:
+            raise ApiError("That one has already finished.")
+        if job["state"] == "running" and job["kind"] not in self.CANCELLABLE:
+            raise ApiError("This one can't be stopped half way, but it won't take long.")
+        ev.set()
+        job["message"] = "Stopping..."
+        self.hub.publish("job", **job)
+
+    def warm_up(self):
+        """Load the speech model and wake the notes AI in the background, so Record starts at once."""
+        if self.recording:
+            return False
+        name = self.resolve_model(False)
+        from . import engine as eng
+        eng.preload(name)
+        notes_model = self.notes_model()
+        if self.settings.get("auto_notes", True) and notes_model:
+            threading.Thread(target=lambda: _wake_ollama(notes_model), daemon=True).start()
+        return True
+
+    def backup_now(self, quiet=True):
+        dest = (self.settings.get("backup_dir") or "").strip()
+        if not dest:
+            return None
+
+        def fn(progress):
+            progress("Backing up...")
+            return backup.run(dest)
+        job = self.start_job("backup", "", fn)
+        return job
+
+    def busy_with(self, sid, kind):
+        return any(j["session"] == sid and j["kind"] == kind and not j["done"] for j in self.jobs.values())
+
+    # ---- recording
+    def resolve_model(self, translate):
+        from . import engine as eng
+        name = eng.resolve_model(self.settings.get("whisper_model", "auto"))
+        if translate and name in eng.NO_TRANSLATE_MODELS:
+            name = "small"
+        return name
+
+    def start_recording(self, use_computer, use_mic, module, template=None, only=None, slides=False):
+        from . import engine as eng
+        if self.recording or self.starting:
+            raise ApiError("Already recording.")
+        computer, mics = ({}, {}) if only else self.devices()
+        sources = dict(only or {})
+        if use_computer and computer:
+            label = next(iter(computer))
+            sources[label] = computer[label]
+        if use_mic and mics:
+            label = next(iter(mics))
+            sources[label] = mics[label]
+        if not sources:
+            if use_computer and not computer:
+                raise ApiError("No computer audio found. On a Mac, install BlackHole first (see Settings > Help).")
+            raise ApiError("No microphone found. Check that one is plugged in and allowed.")
+        s = self.settings
+        if not only:
+            s["use_computer"], s["use_mic"], s["module"] = bool(use_computer), bool(use_mic), module
+            s["capture_slides"] = bool(slides)
+            self.save_settings()
+        lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
+        translate = bool(s.get("translate_to_en"))
+        if template in llm.TEMPLATES:
+            s["template"] = template
+            self.save_settings()
+        sess = store.Session.create(module=module, language=lang)
+        sess.meta["template"] = s.get("template", "lecture")
+        self.starting = True
+        self.rec = sess
+        self.rec_started = time.time()
+        self.live_t, self.last_live = 0.0, time.time()
+        model_name = self.resolve_model(translate)
+        e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial, on_level=self._on_level)
+        self.engine = e
+        glossary = self.glossary(module)
+        e.reduce_noise = bool(s.get("reduce_noise"))
+        e.fix = lambda t: projects.Project(sess.meta.get("module", "")).fix(t)
+        from . import power
+        saving = bool(s.get("battery_saver", True)) and power.on_battery()
+        if saving:
+            e.min_gap = e.partial_gap = 3.0  # live typing re-listens less often, which saves battery
+
+        def go():
+            try:
+                e.start(sources, model_name, lang, translate, glossary, bool(s.get("live_typing", True)))
+                self.starting = False
+                if slides and not extras.have("slides"):
+                    self.hub.publish("toast", level="info", text="Slide capture needs a small download first. Turn it on again from Home to install it.")
+                elif slides:
+                    self._start_slides(sess, e)
+                if saving:
+                    self.hub.publish("toast", level="info", text="On battery, so live typing is gentler. Plug in for faster typing.")
+                if e.model is not None and not s.get("bench_model") and model_name in ("small", "base"):
+                    self._speed_check(e.model, model_name)
+                self.hub.publish("recording", state="on", id=sess.folder.name, started=self.rec_started)
+            except Exception as ex:
+                self.starting = False
+                self.rec, self.engine = None, None
+                self.hub.publish("recording", state="error", text=f"Couldn't start: {ex}")
+        threading.Thread(target=go, daemon=True).start()
+        return sess
+
+    def _start_slides(self, sess, e):
+        from . import slides as sl, windowcap
+        if not windowcap.supported():
+            self.hub.publish("toast", level="info", text="Slide capture works on Windows and Mac only.")
+            return
+
+        def on_status(text):
+            self.slide_status = text
+            self.hub.publish("slides", text=text)
+            if "Heads-up" in text:
+                self.hub.publish("toast", level="info", text="The lesson is in a browser. Keep it in its own window so other tabs aren't captured.")
+        self.slide_status = ""
+        self.slides = sl.SlideWatcher(sess.folder, lambda: time.time() - e.t_start, on_status).start()
+        sess.meta["slides"] = True
+        sess.save()
+
+    def _speed_check(self, model, name):
+        """Once: time the model. If this computer is too slow for it, use a smaller one from next time."""
+        def run():
+            try:
+                from . import engine as eng
+                rtf = eng.benchmark(model)
+            except Exception:
+                return
+            pick = name
+            if name == "small" and rtf < 2:
+                pick = "base"
+            elif name == "base" and rtf < 1.5:
+                pick = "tiny"
+            self.settings["bench_model"] = pick
+            self.save_settings()
+            if pick != name:
+                self.hub.publish("toast", level="info",
+                                 text=f"This computer is a bit slow for the '{name}' speech model, so next recording uses '{pick}'.")
+        threading.Thread(target=run, daemon=True).start()
+
+    # ---- phone as a microphone
+    def phone_hub(self):
+        from . import phone
+        if self.phone is None:
+            self.phone = phone.PhoneHub(self)
+        return self.phone
+
+    def phone_start(self, source):
+        if self.recording or self.starting:
+            raise ApiError("The computer is already recording. Stop that first.")
+        sess = self.start_recording(False, False, (self.settings.get("module") or "").strip(), only={"Phone": source})
+        sess.meta["source"] = "phone"
+        sess.save()
+        return sess
+
+    def phone_stop(self):
+        if self.rec is not None:
+            self.stop_recording()
+
+    def phone_view(self):
+        sess = self.rec
+        lines = [g["text"] for g in list(sess.segments)[-6:]] if sess else []
+        return {"recording": bool(sess) and not self.starting, "starting": self.starting, "lines": lines,
+                "partial": self.last_partial if sess else "", "status": self.last_status if sess else "",
+                "ended": sess is None}
+
+    def _on_status(self, msg):
+        self.last_status = msg
+        self.hub.publish("status", text=msg)
+
+    def _on_level(self, label, level):
+        self.hub.publish("level", level=round(level, 2))
+
+    def _on_partial(self, label, text):
+        self.last_partial = text
+        self.hub.publish("partial", source=label, text=text)
+
+    def _on_segment(self, idx, seg):
+        self.hub.publish("segment", index=idx, segment=seg)
+        self._maybe_live_notes()
+
+    def _maybe_live_notes(self):
+        mins = int(self.settings.get("live_notes_min") or 0)
+        sess = self.rec
+        if not mins or not sess or self.live_busy or time.time() - self.last_live < mins * 60:
+            return
+        segs = [g for g in list(sess.segments) if g["t0"] >= self.live_t]
+        text = " ".join(g["text"] for g in segs)
+        if len(text.split()) < 40:
+            return
+        t_from, t_to = segs[0]["t0"], max(g["t1"] for g in segs)
+        model = self.notes_model()
+        self.live_busy = True
+
+        def go():
+            try:
+                llm.check_model(model)
+                notes = llm.rolling_notes(text, model)
+                sess.write_text("notes_live.md", sess.read_text("notes_live.md")
+                                + f"### {store.fmt_time(t_from)} - {store.fmt_time(t_to)}\n{notes}\n\n")
+                self.live_t, self.last_live = t_to, time.time()
+                self.hub.publish("live_notes", id=sess.folder.name, text=sess.read_text("notes_live.md"))
+            except Exception as ex:
+                self.settings["live_notes_min"] = 0
+                self.hub.publish("toast", level="error", text=f"Live notes stopped: {ex}")
+            finally:
+                self.live_busy = False
+        threading.Thread(target=go, daemon=True).start()
+
+    def stop_recording(self):
+        sess, e = self.rec, self.engine
+        if sess is None:
+            raise ApiError("Not recording.")
+        sid = sess.folder.name
+        self.hub.publish("recording", state="stopping", id=sid)
+
+        def go():
+            try:
+                if self.slides:
+                    self.slides.stop()
+                    self.slides = None
+                    self.slide_status = ""
+                    self.hub.publish("slides", text="")
+                if e:
+                    e.stop()
+            except Exception as ex:
+                self.hub.publish("toast", level="error", text=f"Something went wrong while saving: {ex}")
+            sess.save()
+            self.rec, self.engine = None, None
+            self.hub.publish("recording", state="off", id=sid)
+            self.hub.publish("sessions")
+            if sess.segments and self.settings.get("auto_notes", True):
+                self.make_notes(sid, quiet=True)
+            else:
+                self.backup_now()
+        threading.Thread(target=go, daemon=True).start()
+        return sid
+
+    # ---- notes etc.
+    def make_notes(self, sid, quiet=False):
+        sess = self.session(sid)
+        if not sess.segments:
+            raise ApiError("There's nothing to write notes from yet.")
+        if self.busy_with(sid, "notes"):
+            raise ApiError("Notes are already being written.")
+        model = self.notes_model()
+        text = sess.plain_text(with_time=False, with_speaker=True)
+        proj = projects.Project(sess.meta.get("module", ""))
+        terms = proj.terms[:80] if proj.exists else None
+        template = sess.meta.get("template") or self.settings.get("template", "lecture")
+        slides = llm.slide_outline(proj.pages()) if proj.exists and self.settings.get("slide_notes", True) else ""
+        mine = sess.read_text("my_notes.md")
+        flagged = flagged_lines(sess)
+        if flagged:
+            mine += ("\nMoments the student flagged as important while listening. Make sure each is covered, "
+                     "and mark it with a star (⭐):\n" + "\n".join(f"- {t}" for t in flagged))
+
+        def fn(progress):
+            try:
+                llm.check_model(model)
+            except llm.OllamaError:
+                if quiet:  # automatic notes: stay calm, the note still has its transcript
+                    self.hub.publish("toast", level="info",
+                                     text="Notes weren't written because the AI helper (Ollama) isn't running. "
+                                          "Open Ollama, then press Write notes.")
+                    return ""
+                raise
+            self.hub.publish("notes_start", id=sid)
+            notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine, slides=slides,
+                                   on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
+            sess.save_notes(notes + "\n", force=True)
+            if self.settings.get("auto_chapters", True):
+                try:
+                    progress("Finding chapters...")
+                    self._write_chapters(sess, model)
+                except Exception:
+                    pass  # chapters are a bonus: never fail the notes because of them
+            self.backup_now()
+            return "ok"
+        return self.start_job("notes", sid, fn)
+
+    def _write_chapters(self, sess, model):
+        dur = max([g["t1"] for g in sess.segments] or [0])
+        chapters = llm.make_chapters(list(sess.segments), dur, model, sess.meta.get("template", "lecture"))
+        sess.write_text("chapters.json", json.dumps(chapters))
+        return chapters
+
+    def make_chapters(self, sid):
+        sess = self.session(sid)
+        if not sess.segments:
+            raise ApiError("There's nothing to split into chapters yet.")
+        model = self.notes_model()
+
+        def fn(progress):
+            llm.check_model(model)
+            progress("Finding chapters...")
+            chapters = self._write_chapters(sess, model)
+            if not chapters:
+                raise RuntimeError("I couldn't find clear chapters in this one. It may be too short.")
+            return len(chapters)
+        return self.start_job("chapters", sid, fn)
+
+    def translate(self, sid, language):
+        sess = self.session(sid)
+        if not sess.segments:
+            raise ApiError("There's nothing to translate yet.")
+        model = self.notes_model()
+        source = sess.read_text("notes.md").strip() or sess.plain_text(with_time=False)
+
+        def fn(progress):
+            llm.check_model(model)
+            out = llm.translate(source, language, model, progress)
+            sess.write_text(f"translation_{slugify(language)}.md", out + "\n")
+            sess.meta.setdefault("translations", {})[slugify(language)] = language
+            sess.save()
+            return slugify(language)
+        return self.start_job("translate", sid, fn)
+
+    def ask(self, question, sid):
+        model = self.notes_model()
+        if sid:
+            pool = [self.session(sid)]
+        else:
+            pool = store.list_sessions()
+        chunks = [c for s in pool for c in rag.chunks_for(s)]
+        for module in sorted({s.meta.get("module", "") for s in pool}):
+            proj = projects.Project(module)
+            if proj.exists:
+                chunks += proj.chunks()
+        top = rag.rank(question, chunks, k=6)
+        llm.check_model(model)
+        ans, sources = llm.ask(question, top, model)
+        return {"answer": ans, "sources": sources}
+
+
+# --------------------------------------------------------------------------- HTTP
+def open_folder(path):
+    path = str(path)
+    if sys.platform.startswith("win"):
+        os.startfile(path)  # noqa
+    elif sys.platform == "darwin":
+        subprocess.run(["open", path])
+    else:
+        subprocess.run(["xdg-open", path])
+
+
+def _read_json(sess, name, default=None):
+    try:
+        return json.loads(sess.read_text(name) or "null") or ([] if default is None else default)
+    except ValueError:
+        return [] if default is None else default
+
+
+def _wake_ollama(model):
+    """Ask Ollama to load the notes model into memory (it keeps it for 30 minutes). Silent if Ollama isn't running."""
+    try:
+        llm.generate(model, "Hi", max_tokens=1, timeout=120)
+    except Exception:
+        pass
+
+
+def eng_models():
+    from . import engine
+    return engine.WHISPER_MODELS
+
+
+def flagged_lines(sess):
+    """Transcript lines near each moment the student pressed Flag."""
+    out = []
+    for t in sess.meta.get("flags", []):
+        for g in sess.segments:
+            if g["t1"] >= t - 15 and g["t0"] <= t + 3 and g["text"] not in out:
+                out.append(g["text"])
+    return out
+
+
+def meta_card(m):
+    return {k: m.get(k) for k in ("id", "title", "module", "created", "duration", "has_notes", "preview",
+                                  "words", "timeless", "source")}
+
+
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")

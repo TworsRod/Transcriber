@@ -6,7 +6,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const b = await chromium.launch();
   const p = await (await b.newContext({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 2 })).newPage();
   const errors = []; p.on("pageerror", (e) => errors.push(e.message)); p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await p.goto(base + "#/settings"); await p.waitForSelector("#selftest");
+  await p.goto(base + "#/settings"); await p.waitForSelector("#lv-adv"); await p.click("#lv-adv"); await p.waitForSelector("#selftest");
   await p.click("#selftest"); await p.waitForSelector("#selftest-out li strong", { timeout: 30000 }); await sleep(300);
   await p.locator("#selftest").scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/30-test-setup.png` });
   await p.locator("#wipe").scrollIntoViewIfNeeded(); await sleep(300); await p.screenshot({ path: `${out}/31-privacy.png` });
