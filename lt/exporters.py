@@ -254,6 +254,9 @@ def to_pptx(session, path, notes="", include_transcript=False):
 def export(session, path, notes="", include_transcript=True):
     path = Path(path)
     ext = path.suffix.lower()
+    if ext in (".docx", ".pdf", ".pptx"):
+        from . import extras
+        extras.need(ext[1:])
     if ext == ".docx":
         to_docx(session, path, notes, include_transcript)
     elif ext == ".pdf":

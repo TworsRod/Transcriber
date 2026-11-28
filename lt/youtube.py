@@ -20,10 +20,9 @@ def check_url(url):
 
 def download_audio(url, folder, progress=lambda m: None):
     """Download just the audio into folder. Returns (path, video title)."""
-    try:
-        import yt_dlp
-    except ImportError:
-        raise RuntimeError("YouTube support isn't installed yet. Update the app (Settings > Check for updates) and try again.")
+    from . import extras
+    extras.need("youtube")
+    import yt_dlp
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
 

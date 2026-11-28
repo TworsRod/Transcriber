@@ -6,9 +6,7 @@ import sys
 from . import config
 
 # import name -> pip name
-CHECKS = {"faster_whisper": "faster-whisper", "av": "av", "soundcard": "soundcard", "numpy": "numpy", "docx": "python-docx",
-          "reportlab": "reportlab", "sherpa_onnx": "sherpa-onnx", "pypdf": "pypdf", "pptx": "python-pptx",
-          "send2trash": "send2trash", "yt_dlp": "yt-dlp", "segno": "segno", "cryptography": "cryptography"}
+CHECKS = {"faster_whisper": "faster-whisper", "av": "av", "soundcard": "soundcard", "numpy": "numpy", "send2trash": "send2trash"}
 
 
 def broken():
@@ -18,7 +16,8 @@ def broken():
             importlib.import_module(mod)
         except Exception:
             out.append(pip)
-    return out
+    from . import extras  # add-ons are only fixed if they were downloaded before
+    return out + extras.installed_but_broken()
 
 
 def _pip(args):

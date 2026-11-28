@@ -122,10 +122,13 @@ def install(root, pace=0.25):
         if notes:
             s.write_text("notes.md", NOTES)
         if title.startswith("Lease"):  # one note comes with captured slides and chapters, so the screens can be checked
-            from PIL import Image
             (s.folder / "slides").mkdir()
             for n, colour in enumerate([(30, 80, 120), (120, 60, 40)], 1):
-                Image.new("RGB", (640, 360), colour).save(s.folder / "slides" / f"slide_{n:03d}.jpg")
+                try:
+                    from PIL import Image
+                    Image.new("RGB", (640, 360), colour).save(s.folder / "slides" / f"slide_{n:03d}.jpg")
+                except ImportError:  # core-only install: a stand-in file is enough for the tests
+                    (s.folder / "slides" / f"slide_{n:03d}.jpg").write_bytes(b"\xff\xd8\xff\xd9")
             s.write_text("slides.json", '[{"t": 0, "file": "slide_001.jpg"}, {"t": 14, "file": "slide_002.jpg"}]')
             s.write_text("chapters.json", '[{"t": 0, "title": "Why leases changed"}, {"t": 14, "title": "The liability"}, {"t": 28, "title": "Next week"}]')
         s.save()

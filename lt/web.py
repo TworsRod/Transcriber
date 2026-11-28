@@ -20,16 +20,17 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
-from . import backup, config, exporters, llm, maintenance, projects, rag, store, trash
+from . import backup, config, exporters, extras, llm, maintenance, projects, rag, store, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
 
 
 class ApiError(Exception):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, needs=""):
         super().__init__(message)
         self.status = status
+        self.needs = needs  # an optional add-on the page can offer to download
 
 
 # --------------------------------------------------------------------------- events
@@ -293,7 +294,9 @@ class AppState:
             try:
                 e.start(sources, model_name, lang, translate, glossary, bool(s.get("live_typing", True)))
                 self.starting = False
-                if slides:
+                if slides and not extras.have("slides"):
+                    self.hub.publish("toast", level="info", text="Slide capture needs a small download first. Turn it on again from Home to install it.")
+                elif slides:
                     self._start_slides(sess, e)
                 if saving:
                     self.hub.publish("toast", level="info", text="On battery, so live typing is gentler. Plug in for faster typing.")
@@ -714,7 +717,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._api(path, q)
             return self._static(path)
         except ApiError as e:
-            self._json({"error": str(e)}, e.status)
+            self._json({"error": str(e), "needs": e.needs}, e.status)
+        except extras.Needed as e:
+            self._json({"error": str(e), "needs": e.feature}, 409)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:
@@ -844,6 +849,13 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             return self._json({"text": diag.error_log(extra)})
+        if parts == ["extras"] and m == "GET":
+            return self._json(extras.info())
+        if parts == ["extras", "install"] and m == "POST":
+            f = self._body_json().get("feature")
+            if f not in extras.FEATURES:
+                raise ApiError("Unknown add-on.")
+            return self._json(a.start_job("extras", "", lambda progress: extras.install(f, progress)))
         if parts == ["gpu"] and m == "GET":
             from . import gpu
             return self._json(gpu.info())
@@ -881,10 +893,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError("Stop recording first.")
             try:
                 url = a.phone_hub().start()
+            except extras.Needed:
+                raise
             except RuntimeError as e:
                 raise ApiError(str(e))
-            except ImportError:
-                raise ApiError("Phone sharing needs two small parts that aren't installed yet. Open Settings > Speed and fixes > Repair the app.")
             try:
                 import segno
                 qr = segno.make(url, error="m").svg_inline(scale=5, border=2, dark="#111", light="#fff")

@@ -25,3 +25,5 @@ my_notes.md
 *.pem
 *.key
 .previous/
+python/
+dist/

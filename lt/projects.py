@@ -29,6 +29,9 @@ def extract_pages(path):
     path = Path(path)
     ext = path.suffix.lower()
     out = []
+    from . import extras
+    if ext in (".pdf", ".pptx", ".docx"):
+        extras.need({".pdf": "pdfread", ".pptx": "pptx", ".docx": "docx"}[ext])
     if ext == ".pdf":
         from pypdf import PdfReader
         for i, page in enumerate(PdfReader(str(path)).pages, 1):
@@ -303,6 +306,8 @@ def text_paragraphs(path, chunk_words=60):
         if len(blocks) <= 1:
             blocks = [ln.strip() for ln in raw.splitlines() if ln.strip()]
     elif ext == ".docx":
+        from . import extras
+        extras.need("docx")
         from docx import Document
         blocks = [p.text.strip() for p in Document(str(path)).paragraphs if p.text.strip()]
     elif ext == ".pdf":
