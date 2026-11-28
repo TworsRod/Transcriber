@@ -18,7 +18,7 @@ Download the **whole project as one ZIP** (GitHub: green **Code** button > **Dow
 ### 1. Install Python 3.12 (64-bit)
 The app needs **64-bit Python 3.10, 3.11 or 3.12**. Newer versions (3.13, 3.14) don't work yet, because some parts aren't available for them.
 - Check what you have: press the Windows key, type `cmd`, Enter, then type `python --version` and Enter. (Mac: open Terminal and type `python3 --version`.)
-- If it's not 3.10 to 3.12, install Python 3.12 from https://www.python.org/downloads/release/python-3129/ (Windows: scroll to "Files", pick **Windows installer (64-bit)**; Mac: macOS 64-bit universal2 installer). On Windows, tick **"Add python.exe to PATH"**. Keeping a newer Python installed too is fine: the installer picks the right one.
+- If it's not 3.10 to 3.12, install Python 3.12 from https://www.python.org/downloads/release/python-31210/ (Windows: scroll to "Files", pick **Windows installer (64-bit)**; Mac: macOS 64-bit universal2 installer). On Windows, tick **"Add python.exe to PATH"**. Keeping a newer Python installed too is fine: the installer picks the right one.
 
 ### 2. Install the app's parts
 - **Windows:** double-click `install_windows.bat`

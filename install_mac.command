@@ -13,7 +13,7 @@ done
 if [ -z "$PY" ]; then
   echo "ERROR: No suitable Python found. This app needs Python 3.10, 3.11 or 3.12."
   echo "Install Python 3.12 (macOS 64-bit universal installer) from:"
-  echo "  https://www.python.org/downloads/release/python-3129/"
+  echo "  https://www.python.org/downloads/release/python-31210/"
   echo "Then double-click install_mac.command again."
   read -n 1 -s -r -p "Press any key to close..."; exit 1
 fi

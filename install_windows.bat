@@ -24,7 +24,7 @@ if not defined PY (
   echo Your installed Python is probably too new ^(3.13 or 3.14^) or is the 32-bit version.
   echo.
   echo Fix: install Python 3.12 ^(64-bit^) from
-  echo   https://www.python.org/downloads/release/python-3129/
+  echo   https://www.python.org/downloads/release/python-31210/
   echo Scroll to "Files" and pick "Windows installer ^(64-bit^)". In the installer, tick
   echo "Add python.exe to PATH". You can keep your newer Python installed as well.
   echo Then double-click install_windows.bat again.
