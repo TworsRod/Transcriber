@@ -80,6 +80,8 @@ class AppState:
         self.rec = None            # the Session being recorded
         self.rec_started = 0.0
         self.starting = False
+        self.cancel_flags = {}
+        self.gates = {"heavy": threading.Semaphore(1 if (os.cpu_count() or 4) < 8 else 2), "ai": threading.Semaphore(1)}
         self.phone = None          # phone-as-microphone sharing (see lt/phone.py)
         self.last_partial, self.last_status = "", ""
         self.jobs = {}             # id -> dict
@@ -125,30 +127,86 @@ class AppState:
         return (self.settings.get("notes_model") or "llama3.2:3b").strip()
 
     # ---- background jobs (notes, translate, import...)
+    # Heavy jobs use the speech model and the processor; AI jobs use Ollama. Each kind takes turns so the computer isn't swamped.
+    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "notes": "ai", "translate": "ai", "terms": "ai"}
+    CANCELLABLE = {"import"}
+
     def start_job(self, kind, sid, fn):
         jid = secrets.token_hex(4)
-        job = {"id": jid, "kind": kind, "session": sid, "message": "Starting...", "done": False, "error": ""}
+        cls = self.JOB_CLASS.get(kind)
+        job = {"id": jid, "kind": kind, "session": sid, "message": "Starting...", "done": False, "error": "",
+               "state": "queued" if cls else "running", "cancelled": False, "started": time.time()}
+        ev = threading.Event()
         with self.job_lock:
             self.jobs[jid] = job
+            self.cancel_flags[jid] = ev
+            for old in [k for k, j in self.jobs.items() if j["done"] and time.time() - j.get("ended", 0) > 3600]:
+                self.jobs.pop(old, None)
+                self.cancel_flags.pop(old, None)
 
         def progress(msg):
             job["message"] = msg
             self.hub.publish("job", **job)
+        progress.cancelled = ev.is_set
+
+        def wait_turn():
+            gate = self.gates[cls]
+            while True:
+                if ev.is_set():
+                    return False
+                if cls == "heavy" and (os.cpu_count() or 4) < 8 and (self.recording or self.starting):
+                    progress("Waiting until the recording ends, so live typing stays smooth.")
+                    ev.wait(1)
+                    continue
+                if gate.acquire(timeout=0.5):
+                    return True
+                if job["message"] != "Waiting for its turn...":
+                    progress("Waiting for its turn...")
 
         def run():
+            got = False
             try:
-                job["result"] = fn(progress)
+                if cls:
+                    got = wait_turn()
+                    if not got:
+                        job["cancelled"], job["result"] = True, "cancelled"
+                if not cls or got:
+                    job["state"] = "running"
+                    progress("Starting...")
+                    job["result"] = fn(progress)
+                    if ev.is_set():
+                        job["cancelled"] = True
             except llm.OllamaError as e:
                 job["error"] = str(e)
             except Exception as e:  # shown to the user in plain words
                 job["error"] = str(e) or e.__class__.__name__
                 traceback.print_exc()
-            job["done"] = True
+            finally:
+                if got:
+                    self.gates[cls].release()
+            if job["cancelled"] and kind == "import" and sid:
+                try:  # stopped before anything was written: don't leave an empty note behind
+                    sess = self.session(sid)
+                    if not sess.segments:
+                        trash.move_to_trash(sess.folder)
+                except Exception:
+                    pass
+            job["done"], job["ended"] = True, time.time()
             self.hub.publish("job", **job)
             self.hub.publish("sessions")
         self.hub.publish("job", **job)
         threading.Thread(target=run, daemon=True).start()
         return job
+
+    def cancel_job(self, jid):
+        job, ev = self.jobs.get(jid), self.cancel_flags.get(jid)
+        if not job or job["done"]:
+            raise ApiError("That one has already finished.")
+        if job["state"] == "running" and job["kind"] not in self.CANCELLABLE:
+            raise ApiError("This one can't be stopped half way, but it won't take long.")
+        ev.set()
+        job["message"] = "Stopping..."
+        self.hub.publish("job", **job)
 
     def warm_up(self):
         """Load the speech model and wake the notes AI in the background, so Record starts at once."""
@@ -727,6 +785,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["gpu"] and m == "GET":
             from . import gpu
             return self._json({"summary": gpu.status().get("summary", "")})
+        if parts == ["jobs"] and m == "GET":
+            return self._json({"jobs": [j for j in a.jobs.values() if not j["done"]]})
+        if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel" and m == "POST":
+            a.cancel_job(parts[1])
+            return self._json({"ok": True})
         if parts == ["phone"] and m == "GET":
             return self._json(a.phone_hub().status())
         if parts == ["phone", "start"] and m == "POST":
@@ -1069,11 +1132,11 @@ class Handler(BaseHTTPRequestHandler):
 
         def fn(progress):
             try:
-                n = import_file(src, sess, model, lang, translate, glossary, progress)
+                n = import_file(src, sess, model, lang, translate, glossary, progress, should_cancel=progress.cancelled)
             finally:
                 src.unlink(missing_ok=True)
             sess.save()
-            if n and s.get("auto_notes", True):
+            if n and s.get("auto_notes", True) and not progress.cancelled():
                 a.make_notes(sess.folder.name, quiet=True)
             return n
         job = a.start_job("import", sess.folder.name, fn)
@@ -1100,14 +1163,16 @@ class Handler(BaseHTTPRequestHandler):
             tmp = config.DATA_DIR / ".tmp" / secrets.token_hex(3)
             try:
                 src, title = youtube.download_audio(url, tmp, progress)
+                if progress.cancelled():
+                    return 0
                 sess.meta["title"] = title
                 sess.meta["imported_from"] = "YouTube"
-                n = import_file(src, sess, model, lang, translate, glossary, progress)
+                n = import_file(src, sess, model, lang, translate, glossary, progress, should_cancel=progress.cancelled)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
             sess.meta["imported_from"] = "YouTube"
             sess.save()
-            if n and s.get("auto_notes", True):
+            if n and s.get("auto_notes", True) and not progress.cancelled():
                 a.make_notes(sess.folder.name, quiet=True)
             return n
         job = a.start_job("import", sess.folder.name, fn)

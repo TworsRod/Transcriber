@@ -276,3 +276,12 @@ html[data-contrast="high"] .btn, html[data-contrast="high"] .search, html[data-c
 .phone-box .steps { padding-left: 1.2rem; }
 .phone-box .steps li { margin: 6px 0; }
 .link-text { word-break: break-all; font-family: var(--mono, ui-monospace, monospace); font-size: .85rem; }
+
+.running { padding: 10px 12px; border-top: 1px solid var(--line); font-size: .9rem; }
+.running h2 { font: 600 .8rem var(--sans, system-ui); color: var(--muted); margin: 0 0 6px; }
+.job { padding: 6px 0; }
+.job-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.job-top a { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.job-msg { margin: 2px 0; color: var(--muted); font-size: .85rem; }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 4px 0; }
+.bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }

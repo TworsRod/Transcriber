@@ -40,6 +40,9 @@ class Model:
         self.i = 0
 
     def transcribe(self, data, **kw):
+        import os
+        if os.environ.get("LT_FAKE_SLOW") and kw.get("beam_size") != 1:
+            time.sleep(float(os.environ["LT_FAKE_SLOW"]))  # lets tests watch jobs queue up
         secs = len(data) / 16000
         sentence = SCRIPT[self.i % len(SCRIPT)]
         if kw.get("beam_size") == 1:  # live typing: only the words heard so far
