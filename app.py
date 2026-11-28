@@ -105,6 +105,12 @@ def main():
             RUNNING.unlink()
         except OSError:
             pass
+    if state.restart:  # after an update: the new files only take effect in a fresh program
+        kw = {"creationflags": 0x00000010} if sys.platform.startswith("win") else {"start_new_session": True}  # a new console / session
+        try:
+            subprocess.Popen([sys.executable, str(Path(__file__).resolve())], cwd=str(Path(__file__).resolve().parent), **kw)
+        except OSError:
+            pass
     os._exit(0)  # stop any background threads that are still finishing
 
 

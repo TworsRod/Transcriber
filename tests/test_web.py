@@ -248,3 +248,21 @@ def test_word_export_includes_slides(tmp_path):
     out = exporters.export(sess, tmp_path / "x.docx", sess.read_text("notes.md"), False)
     with zipfile.ZipFile(out) as z:
         assert sum(n.startswith("word/media/") for n in z.namelist()) == 2
+
+
+def test_restart_after_update(tmp_path):
+    """After an update the old program keeps running; the window must be told, and Restart must quit and ask to start again."""
+    fakes.install(tmp_path, pace=0.002)
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    try:
+        st = json.loads(_call(port, "/api/state")[1])
+        assert st["running_version"] == st["version"]
+        _call(port, "/api/restart", {})
+        assert state.restart
+        time.sleep(0.5)
+        assert state.quit_event.is_set()
+    finally:
+        httpd.shutdown()
