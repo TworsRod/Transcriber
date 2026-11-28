@@ -110,7 +110,7 @@ function on(m) {
     case "toast": toast(m.text, m.level === "error" ? "error" : "info"); break;
   }
 }
-const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
+const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing", gpu: "Setting up the graphics card", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {
   const el = $("#running"); if (!el) return;
@@ -145,6 +145,7 @@ function onJob(j) {
     if (j.error) fail(new Error(j.error));
     if (j.kind === "benchmark" && !j.error && S.onBenchmark) S.onBenchmark(j.result);
     if (j.kind === "benchmark" && j.error && S.onBenchmark) S.onBenchmark("The benchmark didn't finish: " + j.error);
+    if (j.kind === "gpu") { if (!j.error) toast(j.result, "info", 12000); ["gpu-install", "gpu-remove"].forEach((i) => { const b = $("#" + i); if (b) b.disabled = false; }); if (S.onGpu) S.onGpu(); }
     if (j.kind === "repair") { if (S.onRepair) S.onRepair(); if (!j.error) toast(j.result, "info", 12000); }
     if (j.kind === "update" && !j.error) toast(j.result === "updated" ? "Updated. Close this window and open Live Transcriber again to use the new version." : "You already have the latest version.", "info", 12000);
     if (N && j.session === N.id) { N.streaming = false; reloadNote().then(paintAll); }
@@ -717,7 +718,8 @@ function settingsView() {
   <section class="section"><h2>Test my setup</h2><p>Checks your microphone, computer audio, the notes AI and speed. Speak while it runs.</p>
     <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul></section>
   <section class="section"><h2>Speed and fixes</h2>
-    <div class="field"><label for="use_gpu">Graphics card</label>${sel("use_gpu", [["auto", "Use my NVIDIA card if it works"], ["off", "Always use the processor"]], s.use_gpu || "auto")}<span class="hint" id="gpu-sum"></span></div>
+    <div class="field"><label for="use_gpu">Graphics card</label>${sel("use_gpu", [["auto", "Use my NVIDIA card if it works"], ["off", "Always use the processor"]], s.use_gpu || "auto")}<span class="hint" id="gpu-sum"></span>
+      <div class="row"><button class="btn" id="gpu-install" type="button" hidden>Install GPU support (about 1 GB)</button><button class="btn" id="gpu-remove" type="button" hidden>Remove GPU support</button></div></div>
     <div class="row"><button class="btn" id="bench" type="button">Run benchmark</button><span class="hint">Times the speech model with generated noise. It never uses your recordings or notes.</span></div>
     <textarea class="input" id="share-out" rows="6" readonly hidden aria-label="Result to share"></textarea>
     <div class="row"><button class="btn" id="copy-out" type="button" hidden>Copy result</button></div>
@@ -764,7 +766,11 @@ function settingsView() {
   $("#quit").onclick = () => api("/api/quit", { body: {} }).then(() => { document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Live Transcriber has quit. You can close this window.</p>`; }).catch(fail);
   $("#chk").onclick = async () => { $("#upd-msg").textContent = "Checking..."; try { const r = await api("/api/update/check", { body: {} }); S.state.update = r.newer ? r.version : null; paintBanner(); $("#upd-msg").textContent = r.newer ? `Version ${r.version} is ready.` : "You're up to date."; $("#upd2").hidden = !r.newer; } catch (e) { $("#upd-msg").textContent = e.message; } };
   $("#upd2").onclick = applyUpdate;
-  api("/api/gpu").then((g) => { $("#gpu-sum").textContent = g.summary; }).catch(() => {});
+  const gpuInfo = () => api("/api/gpu").then((g) => { $("#gpu-sum").textContent = g.summary; $("#gpu-install").hidden = !g.can_install; $("#gpu-remove").hidden = !g.installed; }).catch(() => {});
+  gpuInfo(); S.onGpu = gpuInfo;
+  const gpuGo = (path, btn) => { btn.disabled = true; api(path, { body: {} }).catch((e) => { fail(e); btn.disabled = false; }); };
+  $("#gpu-install").onclick = () => gpuGo("/api/gpu/install", $("#gpu-install"));
+  $("#gpu-remove").onclick = () => gpuGo("/api/gpu/remove", $("#gpu-remove"));
   const shown = (text) => { const o = $("#share-out"); o.value = text; o.hidden = false; $("#copy-out").hidden = false; };
   const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast("Copied. Paste it into a message.", "info", 3000); } catch { toast("Couldn't copy. Select the text and copy it yourself.", "error"); } };
   save("use_gpu", (el) => el.value);

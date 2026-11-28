@@ -45,6 +45,7 @@ DEFAULT_SETTINGS = {
     "auto_chapters": True,
     "capture_slides": False,
     "tray": True,
+    "gpu_libs_installed": False,
 }
 
 

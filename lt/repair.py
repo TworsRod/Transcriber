@@ -34,7 +34,9 @@ def run(progress=lambda m: None):
         ok, err = _pip(["install", "-r", str(config.APP_DIR / "requirements.txt")])
         if not ok:
             raise RuntimeError("Couldn't reach the download site. Check your internet and try again.")
-        return "Everything was already in place. I re-checked it against the list and it's all up to date."
+        from . import gpu
+        extra = gpu.keep_working(progress)
+        return "Everything was already in place. I re-checked it against the list and it's all up to date." + extra
     progress(f"Reinstalling {len(bad)} part(s)...")
     ok, err = _pip(["install", "--force-reinstall", *bad])
     if not ok:
@@ -42,4 +44,5 @@ def run(progress=lambda m: None):
     still = broken()
     if still:
         raise RuntimeError("Some parts still don't load: " + ", ".join(still) + ". Close the app and open it again, then repair once more.")
-    return f"Repaired: {', '.join(bad)}. Close the app and open it again."
+    from . import gpu
+    return f"Repaired: {', '.join(bad)}.{gpu.keep_working(progress)} Close the app and open it again."

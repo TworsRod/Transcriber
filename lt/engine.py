@@ -75,6 +75,14 @@ def load_model(name, progress=lambda m: None):
         return _model_cache["model"]
 
 
+def reset_model():
+    """Forget the loaded speech model, so the next load picks the right device (card or processor)."""
+    with _model_lock:
+        _model_cache["model"], _model_cache["name"] = None, None
+        import gc
+        gc.collect()
+
+
 def unload_if_idle(minutes=15):
     """Give the memory back when the app has been idle for a while. The next recording reloads it from disk."""
     with _model_lock:
