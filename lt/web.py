@@ -96,6 +96,7 @@ class AppState:
         self.token = secrets.token_urlsafe(24)
         self.update_info = None
         self.quit_event = threading.Event()
+        self.restart = False       # quit, then start the app again (after an update)
         self.recovered = []        # recordings that were cut short last time and have been rescued
 
     # ---- helpers
@@ -955,6 +956,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
             a.quit_event.set()
             return
+        if parts == ["restart"] and m == "POST":
+            if a.recording:
+                raise ApiError("Stop recording first.")
+            if any(not j["done"] for j in a.jobs.values()):
+                raise ApiError("Wait for the running task to finish, then restart.")
+            a.restart = True
+            self._json({"ok": True})
+            a.quit_event.set()
+            return
 
         if parts and parts[0] == "modules":
             return self._modules(parts[1:], m, q)
@@ -968,7 +978,7 @@ class Handler(BaseHTTPRequestHandler):
         s = dict(a.settings)
         recovered, a.recovered = a.recovered, []   # tell the window once
         return {
-            "version": config.app_version(), "settings": s,
+            "version": config.app_version(), "running_version": config.STARTED_VERSION, "settings": s,
             "auto_model": eng.auto_model(), "models": eng.WHISPER_MODELS,
             "languages": list(eng.LANGUAGES), "translate_languages": llm.LANGUAGES,
             "recording": a.rec.folder.name if a.rec else None, "starting": a.starting,

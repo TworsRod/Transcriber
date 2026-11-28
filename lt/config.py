@@ -18,6 +18,9 @@ def app_version():
         return "0"
 
 
+STARTED_VERSION = app_version()  # what the running program really is; the files on disk can be newer after an update
+
+
 DEFAULT_SETTINGS = {
     "whisper_model": "auto",
     "language": "English",
