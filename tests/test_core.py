@@ -484,3 +484,28 @@ def test_slide_notes_outline_and_factcheck(tmp_path):
     assert factcheck.find(segs, pages, ignored=["Deprecation"]) == []
     assert factcheck.apply(segs, "deprecation", "depreciation") == 2
     assert "Depreciation" not in segs[0]["text"] and "depreciation charge" in segs[0]["text"]
+
+
+def test_delete_hold_undo_and_flush(tmp_path, monkeypatch):
+    from lt import trash
+    (tmp_path / "n1").mkdir(); (tmp_path / "n1" / "meta.json").write_text("{}")
+    trash.hold(tmp_path / "n1", tmp_path)
+    assert not (tmp_path / "n1").exists() and (tmp_path / ".pending_delete" / "n1").exists()
+    assert trash.restore("n1", tmp_path) and (tmp_path / "n1" / "meta.json").exists()
+    trash.hold(tmp_path / "n1", tmp_path)
+    monkeypatch.setattr(trash, "move_to_trash", lambda p: False)  # the Recycle Bin isn't available: nothing may be lost
+    trash.flush(tmp_path)
+    assert (tmp_path / "n1" / "meta.json").exists()
+    trash.hold(tmp_path / "n1", tmp_path)
+    monkeypatch.setattr(trash, "move_to_trash", lambda p: trash.delete_forever(p))
+    trash.flush(tmp_path)
+    assert not (tmp_path / "n1").exists() and not trash.restore("n1", tmp_path)
+
+
+def test_whats_new_only_for_updaters():
+    from lt import state
+    assert state.whats_new({"onboarded": False}, "2.16.0") == []  # brand new: nothing to show
+    assert state.whats_new({"onboarded": True, "seen_version": "2.16.0"}, "2.16.0") == []
+    got = state.whats_new({"onboarded": True, "seen_version": "2.13.0"}, "2.16.0")
+    assert [r["v"] for r in got] == ["2.16.0", "2.15.0", "2.14.0"]
+    assert state.whats_new({"onboarded": True}, "2.16.0")  # updating from before this feature existed

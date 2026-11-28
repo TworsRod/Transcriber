@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import config
 
-SKIP = {".tmp", ".window", "models", ".running.json"}
+SKIP = {".tmp", ".pending_delete", ".window", "models", ".running.json"}
 
 
 def suggestions():

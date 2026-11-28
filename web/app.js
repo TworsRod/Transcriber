@@ -53,9 +53,10 @@ async function ensureExtra(f) {
   try { await api("/api/extras/install", { body: { feature: f } }); } catch (e) { S.extraWait = null; fail(e); return false; }
   return done;
 }
-function toast(text, level = "info", ms = 6000) {
+function toast(text, level = "info", ms = 6000, action = null) {
   const el = document.createElement("div");
   el.className = "toast " + level; el.textContent = text;
+  if (action) { const b = document.createElement("button"); b.type = "button"; b.className = "btn-text"; b.textContent = action.label; b.onclick = () => { el.remove(); action.run(); }; el.appendChild(b); }
   $("#toasts").appendChild(el);
   setTimeout(() => el.remove(), ms);
 }
@@ -271,7 +272,7 @@ function homeView() {
       <div class="field"><label for="module">Module (optional)</label><input id="module" type="text" list="modules-list" placeholder="e.g. ACC201" autocomplete="off"><datalist id="modules-list">${(st.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
       <span class="hint">Filing it under a module lets the app use that module's slides to spell things right.</span></div>
     </div>`}
-    <div id="onboard"></div>
+    <div id="whatsnew"></div><div id="onboard"></div>
     <p class="hint" style="margin-top:14px">Only record where it's allowed, and tell people on calls. The red dot and the window title show whenever it's listening.</p>
     <p class="add-file">Already have a recording? <label class="btn-text" style="cursor:pointer">Add a recording<input type="file" id="f-audio" hidden accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov,.mkv,.webm"></label>
       or <label class="btn-text" style="cursor:pointer">add a transcript<input type="file" id="f-text" hidden accept=".txt,.md,.docx,.pdf"></label></p>
@@ -302,6 +303,11 @@ function homeView() {
     } catch (e) { fail(e); b.disabled = false; $("#go-label").textContent = "Start recording"; }
   };
   if (!s.onboarded) onboarding();
+  else if ((S.state.whats_new || []).length) {
+    $("#whatsnew").innerHTML = `<section class="onboard" aria-label="What's new"><h2>What's new in ${esc(S.state.running_version)}</h2>${S.state.whats_new.map((r) => `<p><strong>${esc(r.v)}</strong></p><ul>${r.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`).join("")}
+      <div class="row"><button class="btn" id="wn-done" type="button">Got it</button></div></section>`;
+    $("#wn-done").onclick = () => api("/api/settings", { body: { seen_version: S.state.running_version } }).then((r) => { S.state.settings = r.settings; S.state.whats_new = []; $("#whatsnew").innerHTML = ""; }).catch(fail);
+  }
   $("#phone-open").onclick = async () => {
     const box = $("#phone-panel"); box.innerHTML = `<p class="hint">Getting ready...</p>`;
     try {
@@ -340,7 +346,7 @@ async function onboarding() {
   ];
   el.innerHTML = `<section class="onboard" aria-label="Getting ready"><h2>Getting ready</h2><ul>${rows.map(([ok, n, t]) => `<li><strong>${n}:</strong> ${ok ? "OK" : "Needs attention"}. ${esc(t)}</li>`).join("")}</ul>
     <div class="row"><a class="btn" href="#/settings">Open Settings</a><button class="btn-text" id="ob-done" type="button">Got it, hide this</button></div></section>`;
-  $("#ob-done").onclick = () => api("/api/settings", { body: { onboarded: true } }).then((r) => { S.state.settings = r.settings; el.innerHTML = ""; }).catch(fail);
+  $("#ob-done").onclick = () => api("/api/settings", { body: { onboarded: true, seen_version: S.state.running_version } }).then((r) => { S.state.settings = r.settings; el.innerHTML = ""; }).catch(fail);
 }
 async function addFile(file, kind) {
   if (!file) return;
@@ -417,6 +423,16 @@ function paintLivebar() {
   $("#recap").onclick = async () => { const o = $("#recap-out"); o.innerHTML = `<div class="answer"><span class="caret">Catching up</span></div>`;
     try { const r = await api(`/api/session/${encodeURIComponent(N.id)}/recap`, { body: {} }); o.innerHTML = `<div class="answer">${md(r.text)}</div>`; } catch (e) { o.innerHTML = ""; fail(e); } };
   $("#stop").onclick = async () => { $("#stop").disabled = true; try { await api("/api/record/stop", { body: {} }); } catch (e) { fail(e); $("#stop").disabled = false; } };
+}
+async function deleteNote() {
+  const id = S.N.id;
+  try {
+    const r = await api(`/api/session/${encodeURIComponent(id)}/delete`, { body: {} });
+    location.hash = "#/"; loadSessions();
+    toast("Note deleted. It stays in the Recycle Bin or Trash too.", "info", 12000, { label: "Undo", run: async () => {
+      try { await api("/api/undo-delete", { body: { id: r.undo } }); toast("Brought back.", "info", 2500); await loadSessions(); location.hash = "#/n/" + encodeURIComponent(r.undo); } catch (e) { fail(e); }
+    } });
+  } catch (e) { fail(e); }
 }
 /* ---------- mini caption bar: a small window that stays on top of Zoom, Teams and videos while you record */
 const CAP = { win: null, box: null, lines: [], partial: {} };
@@ -503,7 +519,11 @@ function bindMenu() {
   const ics = $("#ics"); if (ics) ics.onclick = async () => { N.menu = null; paintActions(); toast("Looking for dates in your notes...", "info", 2500);
     try { const r = await fetch(`/api/session/${encodeURIComponent(N.id)}/deadlines.ics`); if (!r.ok) throw new Error((await r.json()).error); const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = "deadlines.ics"; a.click(); toast("Saved deadlines.ics. Open it to add them to your calendar."); } catch (e) { fail(e); } };
   const c = $("#copy"); if (c) c.onclick = async () => { try { await navigator.clipboard.writeText(N.data.notes || N.data.segments.map((g) => g.text).join("\n")); toast("Copied."); } catch (e) { toast("Couldn't copy. Select the text and copy it instead.", "error"); } N.menu = null; paintActions(); };
-  document.querySelectorAll("#menu [data-p]").forEach((b) => b.onclick = () => { N.panel = b.dataset.p; N.menu = null; paintActions(); paintPanel(); });
+  document.querySelectorAll("#menu [data-p]").forEach((b) => b.onclick = () => {
+    N.menu = null;
+    if (b.dataset.p === "delete") { paintActions(); return deleteNote(); }  // no confirm: Undo appears instead
+    N.panel = b.dataset.p; paintActions(); paintPanel();
+  });
 }
 document.addEventListener("click", (e) => { if (S.N && S.N.menu && !e.target.closest(".actions")) { S.N.menu = null; paintActions(); } });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.N && (S.N.menu || S.N.panel)) { S.N.menu = null; S.N.panel = null; paintActions(); paintPanel(); } });

@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
 from . import backup, config, exporters, extras, factcheck, llm, maintenance, projects, store, trash
-from .state import CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
+from .state import whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -281,6 +281,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             return self._json({"text": diag.error_log(extra)})
+        if parts == ["undo-delete"] and m == "POST":
+            if not trash.restore(str(self._body_json().get("id", "")), config.DATA_DIR):
+                raise ApiError("That note can't be brought back any more. Look in the Recycle Bin or Trash.", 404)
+            a.hub.publish("sessions")
+            return self._json({"ok": True})
         if parts == ["extras"] and m == "GET":
             return self._json(extras.info())
         if parts == ["extras", "install"] and m == "POST":
@@ -423,6 +428,7 @@ class Handler(BaseHTTPRequestHandler):
         recovered, a.recovered = a.recovered, []   # tell the window once
         return {
             "version": config.app_version(), "running_version": config.STARTED_VERSION, "settings": s,
+            "whats_new": whats_new(s, config.STARTED_VERSION),
             "auto_model": eng.auto_model(), "models": eng.WHISPER_MODELS,
             "languages": list(eng.LANGUAGES), "translate_languages": llm.LANGUAGES,
             "recording": a.rec.folder.name if a.rec else None, "starting": a.starting,
@@ -608,9 +614,12 @@ class Handler(BaseHTTPRequestHandler):
         if rest == ["delete"] and m == "POST":
             if live:
                 raise ApiError("Stop recording before deleting this note.")
-            trash.move_to_trash(s.folder)
+            name = trash.hold(s.folder, config.DATA_DIR)
             a.hub.publish("sessions")
-            return self._json({"ok": True})
+            t = threading.Timer(60, trash.flush, args=(config.DATA_DIR,))
+            t.daemon = True
+            t.start()
+            return self._json({"ok": True, "undo": name})
         if rest == ["audio"] and m in ("GET", "HEAD"):
             return self._audio(s)
         if rest == ["export"] and m == "GET":
@@ -809,6 +818,7 @@ def make_server(port=0):
     from . import diag
     diag.install()
     state = AppState()
+    trash.flush(config.DATA_DIR)  # anything deleted just before the app last closed goes to the Recycle Bin/Trash now
     try:
         state.recovered = store.recover_interrupted()
     except Exception:
