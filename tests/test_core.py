@@ -762,3 +762,71 @@ def test_updater_ssl_context_falls_back_to_system_certs(monkeypatch):
     monkeypatch.setattr(ssl, "create_default_context", lambda cafile=None: seen.append(cafile) or "ctx")
     monkeypatch.setattr(updater.Path, "exists", lambda self: str(self) == "/etc/ssl/cert.pem")
     assert updater._ssl_context() == "ctx" and seen == ["/etc/ssl/cert.pem"]
+
+
+def test_separate_overlap_regions_and_merge_rules():
+    from lt import separate
+    turns = [(0, 5, 0), (4, 9, 1), (20, 24, 0), (30, 31, 1), (30.3, 30.5, 0)]
+    r = separate.overlap_regions(turns, 40)
+    assert len(r) == 1 and r[0][2] == [0, 1] and abs(r[0][0] - 3.7) < 1e-6 and abs(r[0][1] - 5.3) < 1e-6  # tiny overlaps are ignored
+    long = separate.overlap_regions([(0, 60, 0), (0, 60, 1)], 60)
+    assert all(b - a <= separate.MAX_CLIP + 1e-6 for a, b, _ in long) and len(long) == 3
+    assert separate.is_repeat("so the liability is the present value", ["So, the liability is the present value."])
+    assert not separate.is_repeat("completely different words here", ["so the liability is the present value"])
+    assert separate._free_parts(0, 10, [(2, 4, [])]) == [(0, 2), (4, 10)]
+    a, b = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+    assert separate._assign([b, a], [7, 8], {7: a, 8: b}) == [8, 7]
+    assert separate._assign([a, b], [7], {7: a}) == [None, None]
+
+
+def test_separate_session_adds_lines_under_the_right_speakers(tmp_path, monkeypatch):
+    import types
+    from lt import separate, diarize, extras, engine
+    s = store.Session.create(module="T", root=tmp_path)
+    sr = config.SAMPLE_RATE
+    audio.write_wav(s.audio_path, (np.random.RandomState(0).randn(sr * 12) * 0.1).astype(np.float32))
+    s.add_segment(0, 4, "Revenue went up this year.")
+    s.add_segment(4.2, 8, "Costs fell because of the new supplier.")
+    turns = [(0, 5, 0), (4, 9, 1)]
+    monkeypatch.setattr(extras, "need", lambda f: None)
+    monkeypatch.setattr(separate, "ensure_model", lambda p=None: "m")
+    monkeypatch.setattr(diarize, "ensure_models", lambda p=None: ("s", "e"))
+
+    def fake_label(session, n, progress, turns_out=None):
+        turns_out.extend(turns)
+        for g, name in zip(session.segments, ["Ann", "Bob"]):
+            g["speaker"] = name
+    monkeypatch.setattr(diarize, "label_session", fake_label)
+    def fake_worker(clips, progress):
+        out = {}
+        for k, c in clips.items():
+            out[k] = np.stack([c * 0.9, c * 0.6])
+        return out
+    monkeypatch.setattr(separate, "_run_worker", fake_worker)
+    # fake voice fingerprints: loud track looks like Bob, the quieter one like Ann
+    monkeypatch.setattr(separate, "_voiceprint", lambda ext, x: np.array([0.0, 1.0]) if float(np.sqrt(np.mean(x ** 2))) > 0.08 else np.array([1.0, 0.0]))
+    monkeypatch.setattr(separate, "_reference", lambda smp, t, w, r: np.zeros(10))
+    refs = {0: np.array([1.0, 0.0]), 1: np.array([0.0, 1.0])}
+    orig = separate._assign
+    monkeypatch.setattr(separate, "_assign", lambda tr, who, _r: orig(tr, who, refs))
+    fake_sherpa = types.SimpleNamespace(SpeakerEmbeddingExtractor=lambda c: None, SpeakerEmbeddingExtractorConfig=lambda **k: None)
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", fake_sherpa)
+
+    texts = iter(["Costs fell because of the new supplier", "I said the margin improved too"] * 4)
+
+    class M:
+        def transcribe(self, data, **kw):
+            return iter([types.SimpleNamespace(text=next(texts), start=0.5, end=1.5)]), None
+    monkeypatch.setattr(engine, "load_model", lambda name, progress: M())
+
+    class P:
+        def __call__(self, m): pass
+        def cancelled(self): return False
+    added = separate.separate_session(s, "small", "en", "", P())
+    new = [g for g in s.segments if g.get("separated")]
+    assert added == len(new) >= 1
+    assert all(g["text"] != "Costs fell because of the new supplier" for g in new)  # repeats of existing lines are dropped
+    assert [g["speaker"] for g in new] == ["Ann"]  # the quieter track matched Ann's voice
+    assert len(s.segments) == 2 + added
+    again = separate.separate_session(s, "small", "en", "", P())
+    assert len([g for g in s.segments if g.get("separated")]) == again  # a second run replaces, never piles up

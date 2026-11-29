@@ -129,7 +129,7 @@ class AppState:
 
     # ---- background jobs (notes, translate, import...)
     # Heavy jobs use the speech model and the processor; AI jobs use Ollama. Each kind takes turns so the computer isn't swamped.
-    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai"}
+    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "separate": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai"}
     CANCELLABLE = {"import"}
 
     def start_job(self, kind, sid, fn):
@@ -499,6 +499,14 @@ class AppState:
             self.rec, self.engine = None, None
             self.hub.publish("recording", state="off", id=sid)
             self.hub.publish("sessions")
+            if self.settings.get("auto_separate") and extras.have("separate") and sess.has_audio and sess.segments:
+                try:  # does the speaker pass too, so it replaces the refine below. Waits until live typing is idle on small computers
+                    refine = False
+                    from . import separate
+                    model, lang, glossary = self.resolve_model(False), sess.meta.get("language"), self.glossary(sess.meta.get("module", ""))
+                    self.start_job("separate", sid, lambda progress: separate.separate_session(sess, model, lang, glossary, progress))
+                except Exception:
+                    pass
             if refine and sess.has_audio:  # a fuller pass over the saved audio; names the student chose are kept
                 try:
                     from . import diarize

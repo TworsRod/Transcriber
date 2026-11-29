@@ -134,7 +134,7 @@ function on(m) {
     case "toast": toast(m.text, m.level === "error" ? "error" : "info"); break;
   }
 }
-const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
+const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {
   const el = $("#running"); if (!el) return;
@@ -536,6 +536,7 @@ function menuHtml() {
     ${d.segments.length ? `<button role="menuitem" data-p="factcheck" type="button">Check against slides</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="polish" type="button">Improve transcript</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
+    ${d.has_audio ? `<button role="menuitem" data-p="separate" type="button">Separate overlapping voices</button>` : ""}
     ${d.notes.trim() ? `<button role="menuitem" data-p="history" type="button">Notes history</button>` : ""}
     <hr>${d.has_audio ? `<button role="menuitem" data-p="delaudio" type="button">Delete audio, keep text</button>` : ""}<button role="menuitem" class="danger" data-p="delete" type="button">Delete note</button></div>`;
 }
@@ -573,6 +574,10 @@ function paintPanel() {
       <button class="btn btn-primary" id="do" type="button">Label speakers</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
       <span class="hint">It listens to the saved audio and tags each line Speaker 1, Speaker 2 and so on. The first time it downloads about 35 MB. If two people got merged, run it again and enter how many people spoke.</span></div>`;
     $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/speakers`, { body: { count: $("#cnt").value.trim() } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+  } else if (N.panel === "separate") {
+    el.innerHTML = `<div class="section"><div class="row"><button class="btn btn-primary" id="do" type="button">Separate overlapping voices</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
+      <span class="hint">Finds the moments where people talked at the same time, pulls each voice apart, and adds the words it recovers under each speaker. The rest of the transcript is left alone. It helps with overlaps but isn't perfect: in an echoey or noisy room some words can stay garbled or a trace of the other voice can remain. It runs on your computer, takes a minute or two for a meeting, and also labels speakers. The first time it downloads about 90 MB. Running it again replaces the earlier result.</span></div>`;
+    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/separate`, { body: {} }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
   } else if (N.panel === "polish") {
     const pick = ["base", "tiny"].includes(S.state.auto_model) ? "small" : "turbo";
     el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="pm">Listen again with</label><select id="pm">${["small", "turbo", "medium", "distil-large-v3"].map((m) => `<option ${m === pick ? "selected" : ""}>${m}</option>`).join("")}</select></div>
@@ -611,7 +616,7 @@ function paintPanel() {
 function paintJobs() {
   const N = S.N, el = $("#jobs"); if (!el || !N) return;
   const mine = Object.values(S.jobs).filter((j) => j.session === N.id && !j.done);
-  const label = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", import: "Transcribing" };
+  const label = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", separate: "Separating overlapping voices", import: "Transcribing" };
   el.innerHTML = mine.map((j) => `<p class="writing"><span class="dot pulse"></span>${esc(j.message && j.message !== "Starting..." ? j.message : (label[j.kind] || "Working") + "...")}</p>`).join("");
 }
 
@@ -646,7 +651,7 @@ function lineHtml(g, i, d) {
   const time = d.meta.timeless ? "" : `<button class="time" type="button" data-i="${i}" ${d.has_audio ? `aria-label="Play from ${fmtTime(g.t0)}"` : "tabindex=\"-1\""}>${fmtTime(g.t0)}</button>`;
   const prev = i ? d.segments[i - 1].t0 : -1;
   const gap = (d.meta.pauses || []).filter((p) => p.t > prev && p.t <= g.t0).map((p) => `<div class="pause-mark">⏸ Paused${p.s ? ` for ${fmtLen(p.s)}` : ""}</div>`).join("");
-  return gap + `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div ${d.live || d.meta.timeless ? "" : 'class="ltext" tabindex="0" title="Double-click, or press Enter, to fix this line"'}>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<button class="who" type="button" data-i="${i}" title="Click to rename ${esc(who)}">${esc(who)}</button>` : ""}${esc(g.text)}</div></div>`;
+  return gap + `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div ${d.live || d.meta.timeless ? "" : 'class="ltext" tabindex="0" title="Double-click, or press Enter, to fix this line"'}>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<button class="who" type="button" data-i="${i}" title="Click to rename ${esc(who)}">${esc(who)}</button>` : ""}${esc(g.text)}${g.separated ? ` <span class="hint" title="Recovered by separating overlapping voices"><span class="sr">(recovered from an overlap)</span>⇄</span>` : ""}</div></div>`;
 }
 const srcName = (l) => /\(computer audio\)$/.test(l) ? "Computer audio" : "Microphone";
 const multiSource = (d) => new Set(d.segments.map((g) => g.source)).size > 1;
@@ -848,6 +853,7 @@ function settingsView() {
     <label class="check"><input type="checkbox" id="translate_to_en" ${s.translate_to_en ? "checked" : ""}><span>Translate speech into English<small>For lectures in another language. Set the language above to what's being spoken.</small></span></label>
     <div class="field"><label for="accent">Accent</label>${sel("accent", [["", "Standard"], ["singapore", "Singapore English (Singlish)"]], s.accent || "")}<span class="hint">Helps with lah, lor, HDB, MRT and other local words.</span></div>
     <div data-level="adv"><label class="check"><input type="checkbox" id="live_speakers" ${s.live_speakers ? "checked" : ""}><span>Show speaker labels while recording<small>Labels each voice as Speaker 1, 2 and so on, and you can click one to rename it. Needs a small download. Uses a little more processing and switches itself off if your computer can't keep up. Stop then does a fuller pass, keeping your names.</small></span></label>
+    <label class="check"><input type="checkbox" id="auto_separate" ${s.auto_separate ? "checked" : ""}><span>Separate overlapping voices after recording<small>When people talk over each other, it pulls the voices apart after you stop and adds the words it recovers. It helps with overlaps but isn't perfect, and it won't slow live typing because it only starts after recording. Needs a download of about 90 MB and takes a minute or two per meeting. Notes may be written before it finishes, so you can make them again afterwards.</small></span></label>
     <label class="check"><input type="checkbox" id="reduce_noise" ${s.reduce_noise ? "checked" : ""}><span>Reduce background noise<small>Turns down steady hum and fans before listening. Try it in noisy rooms. Uses a little more processing.</small></span></label></div>
     <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to this.</span></div>
   </section>
@@ -909,8 +915,9 @@ function settingsView() {
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
   ["language", "notes_model", "whisper_model", "glossary", "template", "accent", "backup_dir", "ui_text", "ui_theme"].forEach((k) => save(k, (el) => el.value));
   $("#tray").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("tray").then((ok) => { if (ok) toast("Done. The icon appears next time you open the app.", "info", 6000); else { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
+  $("#auto_separate").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("separate").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#live_speakers").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("speakers").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
-  ["live_speakers", "live_typing", "translate_to_en", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
+  ["live_speakers", "auto_separate", "live_typing", "translate_to_en", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   $("#save-settings").onclick = () => api("/api/settings/save", { body: {} }).then(() => toast("Settings saved for this computer.")).catch(fail);
   $("#export-settings").onclick = () => api("/api/settings/export").then((d) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = "live-transcriber-settings.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Settings exported."); }).catch(fail);

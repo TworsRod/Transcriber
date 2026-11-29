@@ -13,6 +13,7 @@ FEATURES = {
     "pptx": ("PowerPoint export", ["pptx"], ["python-pptx"], "8 MB"),
     "pdfread": ("Reading PDF files", ["pypdf"], ["pypdf"], "1 MB"),
     "speakers": ("Speaker labels", ["sherpa_onnx"], ["sherpa-onnx"], "40 MB"),
+    "separate": ("Separating overlapping voices", ["onnxruntime", "sherpa_onnx"], ["onnxruntime", "sherpa-onnx"], "70 MB"),
     "youtube": ("YouTube links", ["yt_dlp"], ["yt-dlp"], "3 MB"),
     "phone": ("Using your phone as a microphone", ["segno", "cryptography"], ["segno", "cryptography"], "6 MB"),
     "tray": ("The corner icon", ["pystray", "PIL"], ["pystray", "pillow"], "5 MB"),
@@ -50,6 +51,9 @@ def install(feature, progress=lambda m: None):
     importlib.invalidate_caches()
     if not have(feature):
         raise RuntimeError("It downloaded but won't load. Close the app, open it again and try once more.")
+    if feature == "separate":  # the voice-separating model itself (about 20 MB), fetched once
+        from . import separate
+        separate.ensure_model(progress)
     return f"{label} is ready."
 
 

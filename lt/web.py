@@ -614,6 +614,13 @@ class Handler(BaseHTTPRequestHandler):
             if live:
                 raise ApiError("Stop recording first.")
             return self._json(a.start_job("speakers", sid, lambda progress: diarize.label_session(s, n, progress)))
+        if rest == ["separate"] and m == "POST":
+            if live:
+                raise ApiError("Stop recording first.")
+            extras.need("separate")
+            from . import separate
+            model, lang, glossary = a.resolve_model(False), s.meta.get("language"), a.glossary(s.meta.get("module", ""))
+            return self._json(a.start_job("separate", sid, lambda progress: separate.separate_session(s, model, lang, glossary, progress)))
         if rest == ["rename-speaker"] and m == "POST":
             b = self._body_json()
             if b.get("source") is not None:  # a line with no speaker yet: name everyone heard on that input

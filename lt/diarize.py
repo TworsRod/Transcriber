@@ -19,7 +19,7 @@ THRESHOLD = 0.65  # cluster cut-off. 0.5 to 0.7 gave the right speaker counts on
 MODEL_DIR = config.DATA_DIR / "models"
 
 
-def _download(url, dest, progress):
+def _download(url, dest, progress, label="speaker model"):
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
@@ -34,7 +34,7 @@ def _download(url, dest, progress):
             f.write(block)
             done += len(block)
             if total:
-                progress(f"Downloading speaker model... {int(100 * done / total)}%")
+                progress(f"Downloading {label}... {int(100 * done / total)}%")
     tmp.replace(dest)
 
 
@@ -166,7 +166,7 @@ def carry_names(old, segments):
     return mapping
 
 
-def label_session(session, num_speakers=None, progress=lambda m: None):
+def label_session(session, num_speakers=None, progress=lambda m: None, turns_out=None):
     if not session.has_audio:
         raise ValueError("This session has no saved audio, so speakers can't be worked out.")
     from . import extras
@@ -174,6 +174,8 @@ def label_session(session, num_speakers=None, progress=lambda m: None):
     seg_model, emb_model = ensure_models(progress)
     samples = read_wav(session.audio_path)
     turns = run_diarization(samples, seg_model, emb_model, num_speakers, progress)
+    if turns_out is not None:  # the overlap step reuses these instead of running the pass twice
+        turns_out.extend(turns)
     old = [(g["t0"], g["t1"], g.get("speaker", "")) for g in session.segments]
     n = assign_speakers(session.segments, turns, by_source=bool(session.meta.get("multi_source")))
     carry_names(old, session.segments)  # keep names the student chose while recording
