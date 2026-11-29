@@ -663,12 +663,17 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
+def changelog():
+    """Every release's notes, newest first, from the file shipped with the app (works offline)."""
+    try:
+        return json.loads((config.APP_DIR / "whatsnew.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
 def whats_new(settings, running):
     """Release notes newer than the last version the student saw. People who have just started using the app see none."""
     vt = lambda v: tuple(int(x) for x in re.findall(r"\d+", v or "0")[:3])
     seen = settings.get("seen_version") or ("2.11.0" if settings.get("onboarded") else running)
-    try:
-        rows = json.loads((config.APP_DIR / "whatsnew.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    rows = changelog()
     return [r for r in rows if vt(seen) < vt(r["v"]) <= vt(running)]

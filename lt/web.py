@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
 from . import backup, config, exporters, extras, factcheck, index, llm, maintenance, projects, store, trash
-from .state import whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
+from .state import changelog, whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -265,6 +265,8 @@ class Handler(BaseHTTPRequestHandler):
             job = a.start_job("update", "", lambda progress: "updated" if updater.apply_update(progress=progress)
                               else "same")
             return self._json(job)
+        if parts == ["changelog"] and m == "GET":
+            return self._json({"releases": changelog()})
         if parts == ["update", "rollback"] and m == "GET":
             from . import updater
             return self._json({"version": updater.rollback_info()})
