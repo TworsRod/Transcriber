@@ -40,6 +40,17 @@ class FakeDev:
     def recorder(self, samplerate, channels, blocksize): return FakeRec(self.level)
 
 
+def test_mic_lines_wait_for_computer_audio_but_still_arrive(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "load_model", lambda name, progress=None: FakeModel())
+    monkeypatch.setattr(engine.Engine, "ECHO_HOLD", 0.5)
+    s = store.Session.create("T0", root=tmp_path)
+    e = engine.Engine(s, lambda i, seg: None, lambda m: None)
+    e.start({"Speakers (computer audio)": FakeDev(0.1), "Mic": FakeDev(0.05)}, "small", "en", False, "")
+    time.sleep(3.5)
+    e.stop()
+    assert {g["source"] for g in store.Session.load(s.folder).segments} == {"Speakers (computer audio)", "Mic"}
+
+
 def test_engine_two_sources(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "load_model", lambda name, progress=None: FakeModel())
     s = store.Session.create("T1", root=tmp_path)
@@ -111,6 +122,12 @@ def test_echo_is_dropped_and_real_lines_kept(tmp_path):
     assert not e.is_echo("Mic", 10.4, 14.4, "I have a question about the tutorial")
     assert not e.is_echo("Mic", 40, 44, "under the old standard operating leases stayed off the balance sheet")  # said again much later
     assert not e.is_echo("Computer", 10, 14, "under the old standard operating leases stayed off the balance sheet")  # same source
+    assert e.is_echo("Mic", 11, 14, "under the old standard operating leases stay off the balance")  # a rougher hearing of the same words
+    assert e.is_echo("Mic", 13, 17, "stayed off the balance sheet")  # only the tail of it, cut at a different pause
+    assert not e.is_echo("Mic", 10.4, 14.4, "yes")
+    e.parts = {"Mac speakers (computer audio)": 1, "Mic": 2}
+    s.add_segment(20, 24, "I have a question", "Mic")
+    assert not e.is_echo("Mac speakers (computer audio)", 20.2, 24, "I have a question")  # computer audio is always kept
     e.parts = {"Mic": 2}
     assert not e.is_echo("Mic", 10.4, 14.4, "under the old standard operating leases stayed off the balance sheet")
 
