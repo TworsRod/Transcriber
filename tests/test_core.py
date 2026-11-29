@@ -735,3 +735,11 @@ def test_mac_lists_blackhole_as_computer_audio_without_loopback(monkeypatch):
     monkeypatch.setattr(audio.sys, "platform", "darwin")
     computer, got = audio.list_sources()
     assert list(computer) == ["BlackHole 2ch (computer audio)"] and "MacBook Air Microphone" in got
+
+
+def test_blocksize_is_capped_on_mac_only(monkeypatch):
+    from lt import audio
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    assert audio.blocksize(2000) == 512 and audio.blocksize(100) == 100
+    monkeypatch.setattr(audio.sys, "platform", "win32")
+    assert audio.blocksize(2000) == 2000
