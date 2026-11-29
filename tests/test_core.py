@@ -719,3 +719,19 @@ def test_notes_are_not_written_from_a_few_words(tmp_path, monkeypatch):
             break
         time.sleep(0.1)
     assert job["done"] and not job["error"] and not s.read_text("notes.md")
+
+
+def test_mac_lists_blackhole_as_computer_audio_without_loopback(monkeypatch):
+    from types import SimpleNamespace as NS
+    import importlib
+    from lt import audio
+    importlib.reload(audio)  # other tests swap in fake devices for good
+    mics = [NS(name="MacBook Air Microphone"), NS(name="BlackHole 2ch")]
+
+    def boom():
+        raise AssertionError("macOS has no speaker loopback; must not be asked")
+    sc = NS(all_speakers=boom, all_microphones=lambda include_loopback: mics, default_microphone=lambda: mics[0])
+    monkeypatch.setattr(audio, "import_soundcard", lambda: sc)
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    computer, got = audio.list_sources()
+    assert list(computer) == ["BlackHole 2ch (computer audio)"] and "MacBook Air Microphone" in got

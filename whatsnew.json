@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.22.2",
+    "items": [
+      "Fixed: computer audio on a Mac. The app now looks for BlackHole (or a similar free audio cable) and records from it, instead of trying to record the speakers, which Macs don't allow. If BlackHole isn't found, the hint now says to quit and reopen the app after installing it."
+    ]
+  },
+  {
     "v": "2.22.1",
     "items": [
       "Fixed: \"What did I miss?\" could make up a topic (it once talked about mitochondria) when very little had been said. With only a few words it now says \"Not much has been said yet\" without asking the AI.",
