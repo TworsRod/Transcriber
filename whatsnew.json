@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.22.6",
+    "items": [
+      "Better handling of the microphone hearing your speakers when Microphone and Computer audio are both on. Microphone lines that repeat what the computer said (even a rougher or shorter version of it) are now dropped, and the computer's own clean line is always kept. Microphone lines now appear about 4 seconds later in this mode, so the computer's version is written first."
+    ]
+  },
+  {
     "v": "2.22.5",
     "items": [
       "Fixed: \"Check for updates\" on a Mac still failing with a certificate error. If the app's own certificate list is missing, it now uses the Mac's built-in one."
