@@ -319,3 +319,7 @@ body.dragging::after { content: "Drop to add it"; position: fixed; inset: 12px; 
 button.who { font: inherit; font-weight: 700; margin-right: 8px; padding: 0; min-height: 0; border: 0; background: none; color: inherit; cursor: pointer; border-bottom: 1px dotted var(--muted); }
 button.who:hover, button.who:focus-visible { color: var(--accent); }
 .who-edit { width: 9rem; min-height: 0; padding: 0 8px; margin-right: 8px; }
+
+.livebar.paused .dot { background: #b7791f; }
+.livebar .paused-tag { color: var(--ink); }
+.pause-mark { text-align: center; color: var(--muted); font-size: .85rem; padding: 6px 0; border-top: 1px dashed var(--line, currentColor); margin: 4px 8px; }

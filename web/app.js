@@ -103,8 +103,10 @@ function on(m) {
     case "level": { const l = $("#level"); if (l) l.style.width = Math.round(m.level * 100) + "%"; break; }
     case "recording":
       if (m.state === "on") { S.recordingId = m.id; S.started = m.started; S.status = "Listening..."; loadSessions(); paintPill(); if (N && N.id === m.id) { N.data.live = true; paintAll(); } }
+      else if (m.state === "paused") { S.paused = true; S.pausedAt = m.elapsed; S.status = "Paused. Nothing is being recorded."; paintLivebar(); paintPill(); }
+      else if (m.state === "resumed") { S.paused = false; S.started = m.started; S.status = "Listening..."; paintLivebar(); paintPill(); }
       else if (m.state === "stopping") { S.status = "Saving..."; paintLivebar(); }
-      else if (m.state === "off") { S.recordingId = null; S.target = {}; S.typed = {}; paintPill(); loadSessions(); if (N && N.id === m.id) { N.data.live = false; reloadNote().then(paintAll); } }
+      else if (m.state === "off") { S.recordingId = null; S.paused = false; S.target = {}; S.typed = {}; paintPill(); loadSessions(); if (N && N.id === m.id) { N.data.live = false; reloadNote().then(paintAll); } }
       else if (m.state === "error") { S.recordingId = null; S.starting = false; paintPill(); fail(new Error(m.text)); if (location.hash.startsWith("#/n/")) location.hash = "#/"; else route(true); }
       break;
     case "partial": capFeed(m.source, m.text, false); setTarget(m.source, m.text); break;
@@ -188,7 +190,7 @@ function applyDisplay(s) {
   r.dataset.text = s.ui_text || "normal"; if (s.ui_contrast) r.dataset.contrast = "high"; else delete r.dataset.contrast;
   if (s.ui_theme === "light" || s.ui_theme === "dark") r.dataset.theme = s.ui_theme; else delete r.dataset.theme;
 }
-async function loadState() { S.state = await api("/api/state"); applyDisplay(S.state.settings); if (S.state.recovered.length) toast("A recording was cut short last time. The audio and text up to that point are saved in your notes.", "info", 12000); S.slideText = S.state.slide_status || ""; S.recordingId = S.state.recording; S.started = S.state.started || 0; paintBanner(); paintPill(); }
+async function loadState() { S.state = await api("/api/state"); applyDisplay(S.state.settings); if (S.state.recovered.length) toast("A recording was cut short last time. The audio and text up to that point are saved in your notes.", "info", 12000); S.slideText = S.state.slide_status || ""; S.recordingId = S.state.recording; S.started = S.state.started || 0; S.paused = !!S.state.paused; S.pausedAt = S.state.elapsed; paintBanner(); paintPill(); }
 async function loadSessions() {
   try { const r = await api("/api/sessions"); S.sessions = r.sessions; S.recordingId = r.recording; paintRail(); paintPill(); paintRunning(); } catch (e) { /* the rail just stays as it was */ }
 }
@@ -231,11 +233,11 @@ function paintBanner() {
 }
 function paintPill() {
   const el = $("#rec-pill"), id = S.recordingId;
-  document.title = id ? "● Recording - Live Transcriber" : "Live Transcriber";
+  document.title = id ? (S.paused ? "⏸ Paused - Live Transcriber" : "● Recording - Live Transcriber") : "Live Transcriber";
   const here = location.hash.split("@")[0] === "#/n/" + id;
   if (!id || here) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
-  el.innerHTML = `<a class="rec-link" href="#/n/${encodeURIComponent(id)}"><span class="dot pulse"></span>Recording, back to note</a>`;
+  el.innerHTML = `<a class="rec-link" href="#/n/${encodeURIComponent(id)}"><span class="dot ${S.paused ? "" : "pulse"}"></span>${S.paused ? "Paused" : "Recording"}, back to note</a>`;
 }
 async function restartApp() {
   try { await api("/api/restart", { body: {} }); document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Restarting Live Transcriber. A new window opens in a few seconds. You can close this one.</p>`; } catch (e) { fail(e); }
@@ -443,7 +445,8 @@ function paintLivebar() {
   const N = S.N, el = $("#livebar"); if (!el) return;
   if (!N || !N.data.live) { el.innerHTML = ""; return; }
   const starting = !S.started;
-  el.innerHTML = `<div class="livebar"><span class="dot pulse"></span><span class="timer" id="timer">${starting ? "" : fmtTime(Date.now() / 1000 - S.started)}</span><span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><span class="slide-note" id="slide-note">${esc(S.slideText || "")}</span><button class="btn" id="flag" type="button">Flag this</button><button class="btn" id="caps" type="button" title="Tiny captions that stay on top of other windows (Alt+C)">Captions</button><button class="btn" id="recap" type="button">What did I miss?</button><button class="btn btn-primary" id="stop" type="button">Stop</button></div><div id="recap-out" aria-live="polite"></div>`;
+  el.innerHTML = `<div class="livebar ${S.paused ? "paused" : ""}"><span class="dot ${S.paused ? "" : "pulse"}"></span><span class="timer" id="timer">${starting ? "" : fmtTime(S.paused ? S.pausedAt : Date.now() / 1000 - S.started)}</span>${S.paused ? `<strong class="paused-tag">Paused</strong>` : ""}<span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><span class="slide-note" id="slide-note">${esc(S.slideText || "")}</span><button class="btn" id="pause" type="button" title="Stop listening for a bit, then carry on in the same note (Alt+P)">${S.paused ? "Resume" : "Pause"}</button><button class="btn" id="flag" type="button">Flag this</button><button class="btn" id="caps" type="button" title="Tiny captions that stay on top of other windows (Alt+C)">Captions</button><button class="btn" id="recap" type="button">What did I miss?</button><button class="btn btn-primary" id="stop" type="button">Stop</button></div><div id="recap-out" aria-live="polite"></div>`;
+  $("#pause").onclick = togglePause;
   $("#flag").onclick = flagNow;
   $("#caps").onclick = toggleCaptions;
   $("#recap").onclick = async () => { const o = $("#recap-out"); o.innerHTML = `<div class="answer"><span class="caret">Catching up</span></div>`;
@@ -487,8 +490,9 @@ async function toggleCaptions() {
   capPaint();
   if (!onTop) toast("This browser can't keep the captions on top. Chrome or Edge can. You can still drag this window next to your lesson.", "info", 9000);
 }
+async function togglePause() { try { await api(S.paused ? "/api/record/resume" : "/api/record/pause", { body: {} }); } catch (e) { fail(e); } }
 async function flagNow() { try { const r = await api("/api/record/flag", { body: {} }); if (S.N) (S.N.data.flags = S.N.data.flags || []).push(r.t); toast("Flagged. It will be starred in your notes.", "info", 1800); paintTranscript(); } catch (e) { fail(e); } }
-setInterval(() => { const t = $("#timer"); if (t && S.started) t.textContent = fmtTime(Date.now() / 1000 - S.started); }, 1000);
+setInterval(() => { const t = $("#timer"); if (t && S.started && !S.paused) t.textContent = fmtTime(Date.now() / 1000 - S.started); }, 1000);
 
 function paintTabs() {
   const N = S.N, d = N.data;
@@ -640,7 +644,9 @@ const isFlagged = (g, d) => (d.flags || []).some((t) => g.t1 >= t - 15 && g.t0 <
 function lineHtml(g, i, d) {
   const who = (d.meta.timeless ? "" : "") + (g.speaker || (multiSource(d) ? srcName(g.source) : ""));
   const time = d.meta.timeless ? "" : `<button class="time" type="button" data-i="${i}" ${d.has_audio ? `aria-label="Play from ${fmtTime(g.t0)}"` : "tabindex=\"-1\""}>${fmtTime(g.t0)}</button>`;
-  return `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div ${d.live || d.meta.timeless ? "" : 'class="ltext" tabindex="0" title="Double-click, or press Enter, to fix this line"'}>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<button class="who" type="button" data-i="${i}" title="Click to rename ${esc(who)}">${esc(who)}</button>` : ""}${esc(g.text)}</div></div>`;
+  const prev = i ? d.segments[i - 1].t0 : -1;
+  const gap = (d.meta.pauses || []).filter((p) => p.t > prev && p.t <= g.t0).map((p) => `<div class="pause-mark">⏸ Paused${p.s ? ` for ${fmtLen(p.s)}` : ""}</div>`).join("");
+  return gap + `<div class="line ${d.meta.timeless ? "timeless" : ""}" id="ln${i}">${time}<div ${d.live || d.meta.timeless ? "" : 'class="ltext" tabindex="0" title="Double-click, or press Enter, to fix this line"'}>${isFlagged(g, d) ? `<span class="star" title="Flagged"><span class="sr">Flagged: </span>★ </span>` : ""}${who ? `<button class="who" type="button" data-i="${i}" title="Click to rename ${esc(who)}">${esc(who)}</button>` : ""}${esc(g.text)}</div></div>`;
 }
 const srcName = (l) => /\(computer audio\)$/.test(l) ? "Computer audio" : "Microphone";
 const multiSource = (d) => new Set(d.segments.map((g) => g.source)).size > 1;
@@ -892,7 +898,7 @@ function settingsView() {
   <section class="section"><h2>Help</h2>
     <details><summary>Record Zoom, Teams or videos on a Mac</summary><p>Macs can't record their own sound without a free helper. Install BlackHole 2ch from existential.audio/blackhole, open Audio MIDI Setup, press +, choose Create Multi-Output Device, tick your speakers and BlackHole 2ch, then pick that device under System Settings, Sound, Output while you record.</p></details>
     <details><summary>The notes don't appear</summary><p>Notes need Ollama. Open the Ollama app and leave it running, then press Write notes. First time only: in Terminal or Command Prompt run <code>ollama pull llama3.2:3b</code>.</p></details>
-    <details><summary>Keyboard shortcuts</summary><p>Alt+R starts or stops recording. Alt+F flags the moment you just heard. Alt+C opens tiny captions that stay on top of Zoom or a video (Chrome and Edge). Alt+N jumps to your own notes while recording. Alt+/ goes to search. On a Mac, use Option instead of Alt.</p></details>
+    <details><summary>Keyboard shortcuts</summary><p>Alt+R starts or stops recording. Alt+P pauses or resumes recording. Alt+F flags the moment you just heard. Alt+C opens tiny captions that stay on top of Zoom or a video (Chrome and Edge). Alt+N jumps to your own notes while recording. Alt+/ goes to search. On a Mac, use Option instead of Alt.</p></details>
     <details><summary>The text lags behind the speaker</summary><p>Choose a smaller speech model above (base or tiny), or turn off "Show words as they're spoken". Keeping the microphone close helps more than any setting.</p></details>
     <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p></section>
   <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
@@ -949,11 +955,12 @@ function settingsView() {
   $("#rb").onclick = () => api("/api/update/rollback", { body: {} }).then((r) => { $("#rb-msg").textContent = `Went back to ${r.version}. Press Restart now at the top.`; $("#rb").disabled = true; loadState(); }).catch(fail);
 }
 
-/* ---------- keyboard shortcuts: Alt+R record/stop, Alt+F flag, Alt+C captions, Alt+N your notes, Alt+/ search (Option on a Mac) */
+/* ---------- keyboard shortcuts: Alt+R record/stop, Alt+P pause/resume, Alt+F flag, Alt+C captions, Alt+N your notes, Alt+/ search (Option on a Mac) */
 document.addEventListener("keydown", (e) => {
   if (!e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.code === "KeyR") { e.preventDefault(); const stop = $("#stop"), go = $("#go"); if (stop) stop.click(); else if (go) go.click(); else if (S.recordingId) location.hash = "#/n/" + S.recordingId; else { location.hash = "#/"; setTimeout(() => { const g = $("#go"); if (g) g.click(); }, 150); } }
   else if (e.code === "KeyC" && S.recordingId) { e.preventDefault(); toggleCaptions(); }
+  else if (e.code === "KeyP" && S.recordingId) { e.preventDefault(); togglePause(); }
   else if (e.code === "KeyF" && S.recordingId) { e.preventDefault(); flagNow(); }
   else if (e.code === "KeyN" && S.N && S.N.data.live) { e.preventDefault(); selectTab("notes").then(() => { const m = $("#mine"); if (m) m.focus(); }); }
   else if (e.code === "Slash") { e.preventDefault(); $("#search").focus(); }

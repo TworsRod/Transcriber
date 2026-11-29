@@ -71,7 +71,8 @@ class AppState:
         self.engine = None
         self.live_spk = None
         self.rec = None            # the Session being recorded
-        self.rec_started = 0.0
+        self.rec_started = 0.0     # moves later by the length of each pause, so "now - rec_started" is the recording time so far
+        self.paused_at = None      # when the current pause began (None = not paused)
         self.starting = False
         self.cancel_flags = {}
         self.gates = {"heavy": threading.Semaphore(1 if (os.cpu_count() or 4) < 8 else 2), "ai": threading.Semaphore(1)}
@@ -275,6 +276,7 @@ class AppState:
         self.starting = True
         self.rec = sess
         self.rec_started = time.time()
+        self.paused_at = None
         self.live_t, self.last_live = 0.0, time.time()
         model_name = self.resolve_model(translate)
         e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial, on_level=self._on_level)
@@ -320,7 +322,7 @@ class AppState:
             if "Heads-up" in text:
                 self.hub.publish("toast", level="info", text="The lesson is in a browser. Keep it in its own window so other tabs aren't captured.")
         self.slide_status = ""
-        self.slides = sl.SlideWatcher(sess.folder, lambda: time.time() - e.t_start, on_status).start()
+        self.slides = sl.SlideWatcher(sess.folder, e.elapsed, on_status, paused=e.paused.is_set).start()
         sess.meta["slides"] = True
         sess.save()
 
@@ -445,11 +447,37 @@ class AppState:
                 self.live_busy = False
         threading.Thread(target=go, daemon=True).start()
 
+    @property
+    def paused(self):
+        return self.paused_at is not None
+
+    def rec_elapsed(self):
+        """Seconds recorded so far, not counting pauses."""
+        return round((self.paused_at or time.time()) - self.rec_started, 1)
+
+    def pause_recording(self):
+        if not self.rec or self.starting or not self.engine:
+            raise ApiError("Not recording.")
+        if self.paused:
+            return
+        self.paused_at = time.time()
+        self.engine.pause()
+        self.hub.publish("recording", state="paused", id=self.rec.folder.name, elapsed=self.rec_elapsed())
+
+    def resume_recording(self):
+        if not self.rec or not self.paused:
+            return
+        self.rec_started += time.time() - self.paused_at
+        self.paused_at = None
+        self.engine.resume()
+        self.hub.publish("recording", state="resumed", id=self.rec.folder.name, started=self.rec_started)
+
     def stop_recording(self):
         sess, e = self.rec, self.engine
         if sess is None:
             raise ApiError("Not recording.")
         sid = sess.folder.name
+        self.paused_at = None
         self.hub.publish("recording", state="stopping", id=sid)
 
         def go():

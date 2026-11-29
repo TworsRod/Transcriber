@@ -45,6 +45,10 @@ def test_api_flow(tmp_path):
         # record, stop, notes written
         _call(port, "/api/record/start", {"mic": True, "computer": False, "module": "ACC201"})
         time.sleep(4)
+        _call(port, "/api/record/pause", {})
+        assert json.loads(_call(port, "/api/state")[1])["paused"] is True
+        _call(port, "/api/record/resume", {})
+        assert json.loads(_call(port, "/api/state")[1])["paused"] is False
         _call(port, "/api/record/stop", {})
         for _ in range(100):
             time.sleep(0.2)

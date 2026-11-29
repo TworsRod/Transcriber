@@ -163,6 +163,8 @@ class Engine:
         self.min_gap = self.PARTIAL_EVERY       # raised on battery
         self.lock = threading.Lock()
         self.stop_flag = threading.Event()
+        self.paused = threading.Event()   # while set, nothing is heard, saved or typed
+        self._paused_at, self._paused_total = None, 0.0
         self.threads = []
         self.chunks = queue.Queue()
         self.model = None
@@ -196,12 +198,41 @@ class Engine:
         self.t_start = time.time()
         self.on_status("Listening...")
 
+    def elapsed(self):
+        """Seconds of recording so far, not counting time spent paused (matches the saved audio and the line times)."""
+        now = self._paused_at if self._paused_at is not None else time.time()
+        return max(0.0, now - self.t_start - self._paused_total)
+
+    def pause(self):
+        if self._paused_at is not None or self.stop_flag.is_set():
+            return
+        self._paused_at = time.time()
+        self.session.meta.setdefault("pauses", []).append({"t": round(self.elapsed(), 1)})  # lets the transcript show where
+        self.session.save_soon()
+        self.paused.set()
+        self.on_status("Paused. Nothing is being recorded.")
+
+    def resume(self):
+        if self._paused_at is None:
+            return
+        gap = time.time() - self._paused_at
+        self._paused_total += gap
+        self._paused_at = None
+        pauses = self.session.meta.get("pauses")
+        if pauses:
+            pauses[-1]["s"] = round(gap, 1)
+        self.session.save_soon()
+        self.paused.clear()
+        self.on_status("Listening...")
+
     def set_glossary(self, glossary):
         self.glossary = (glossary or "").strip()
 
     def stop(self):
         _model_cache["used"] = time.time()
         self.stop_flag.set()
+        if self._paused_at is not None:
+            self.resume()
         for t in self.threads:
             t.join(timeout=15)
         audio.mix_wavs(list(self.parts.values()), self.session.audio_path)
@@ -217,6 +248,7 @@ class Engine:
         last_partial = time.time()
         last_len = 0
         last_flush = last_follow = time.time()
+        was_paused = False
         try:
             follow = label.endswith("(computer audio)") and sys.platform == "win32"
             while True:
@@ -229,6 +261,21 @@ class Engine:
                             if moved:
                                 break
                         data = rec.record(numframes=SAMPLE_RATE // 8)
+                        if self.paused.is_set():  # keep the device drained, but throw the sound away: not saved, not transcribed
+                            if not was_paused:
+                                was_paused = True
+                                if self.on_level:
+                                    self.on_level(label, 0.0)
+                                got = seg.flush()  # finish the sentence being spoken at the moment of pausing
+                                last_len = 0
+                                with self.lock:
+                                    self.final_end[label] = seg.consumed / SAMPLE_RATE
+                                    self.pending.pop(label, None)
+                                seg.flushed = False
+                                if got is not None:
+                                    self.chunks.put((label, got[0], got[1]))
+                            continue
+                        was_paused = False
                         block = np.asarray(data, dtype=np.float32).reshape(-1)
                         audio.write_block(writer, block)
                         self._level(label, block)
@@ -274,10 +321,10 @@ class Engine:
         if self.on_level and now - self._last_level > 0.2:  # 5 meter updates a second is plenty
             self._last_level = now
             self.on_level(label, min(1.0, rms * 8))
-        if not self.warned_silent and time.time() - self.t_start > 10 and self.peaks and max(self.peaks.values()) < self.SILENT:
+        if not self.warned_silent and self.elapsed() > 10 and self.peaks and max(self.peaks.values()) < self.SILENT:
             self.warned_silent = True  # only if every source is silent, so an idle Zoom track doesn't nag
             self.on_status("No sound heard yet. Check the right microphone is chosen and not muted.")
-        elif label.endswith("(computer audio)") and label not in self.warned_src and time.time() - self.t_start > 10 and self.peaks.get(label, 1) < self.SILENT:
+        elif label.endswith("(computer audio)") and label not in self.warned_src and self.elapsed() > 10 and self.peaks.get(label, 1) < self.SILENT:
             self.warned_src.add(label)  # the computer's own sound is silent while something else is not
             self.on_status("No computer sound heard yet. Check the video is playing, the volume is up, and Windows is playing through the same output you ticked.")
 
