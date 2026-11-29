@@ -11,7 +11,7 @@ def _row(name, ok, text):
 
 
 def _listen(dev, secs=1.5):
-    with dev.recorder(samplerate=16000, channels=1, blocksize=4000) as rec:
+    with dev.recorder(samplerate=16000, channels=1, blocksize=audio.blocksize(4000)) as rec:
         end, peak = time.time() + secs, 0.0
         while time.time() < end:
             block = np.asarray(rec.record(numframes=4000), dtype=np.float32)
