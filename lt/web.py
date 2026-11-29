@@ -213,10 +213,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"id": sess.folder.name})
         if parts == ["record", "stop"] and m == "POST":
             return self._json({"id": a.stop_recording()})
+        if parts == ["record", "pause"] and m == "POST":
+            a.pause_recording()
+            return self._json({"paused": True})
+        if parts == ["record", "resume"] and m == "POST":
+            a.resume_recording()
+            return self._json({"paused": False})
         if parts == ["record", "flag"] and m == "POST":
             if not a.rec or a.starting:
                 raise ApiError("Not recording.")
-            t = round(time.time() - a.rec_started, 1)
+            t = a.rec_elapsed()
             a.rec.meta.setdefault("flags", []).append(t)
             a.rec.save_soon()
             return self._json({"t": t})
@@ -438,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
             "auto_model": eng.auto_model(), "models": eng.WHISPER_MODELS,
             "languages": list(eng.LANGUAGES), "translate_languages": llm.LANGUAGES,
             "recording": a.rec.folder.name if a.rec else None, "starting": a.starting,
-            "started": a.rec_started if a.rec else None,
+            "started": a.rec_started if a.rec else None, "paused": a.paused, "elapsed": a.rec_elapsed() if a.rec else 0,
             "update": a.update_info, "modules": self._module_names(),
             "data_dir": str(config.DATA_DIR),
             "where": [[label, str(p)] for label, p in config.where_is_everything()],

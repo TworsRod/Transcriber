@@ -18,11 +18,12 @@ def _signature(img):
 class SlideWatcher:
     """Looks at one window every few seconds. `finder`, `grab`, `alive` and `title_of` are passed in so tests can fake them."""
 
-    def __init__(self, folder, clock, on_status, interval=3.0, finder=None, grab=None, alive=None, title_of=None):
+    def __init__(self, folder, clock, on_status, interval=3.0, finder=None, grab=None, alive=None, title_of=None, paused=lambda: False):
         self.dir = folder / "slides"
         self.clock = clock                      # seconds since the recording started
         self.on_status = on_status
         self.interval = interval
+        self.paused = paused                    # while the recording is paused, no pictures are taken
         self.find = finder or windowcap.find_lesson_window
         self.grab = grab or windowcap.grab
         self.alive = alive or windowcap.alive
@@ -74,6 +75,8 @@ class SlideWatcher:
 
     def _run(self):
         while not self.stop_flag.wait(self.interval):
+            if self.paused():
+                continue
             try:
                 self.tick()
             except Exception:
