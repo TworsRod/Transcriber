@@ -743,3 +743,15 @@ def test_blocksize_is_capped_on_mac_only(monkeypatch):
     assert audio.blocksize(2000) == 512 and audio.blocksize(100) == 100
     monkeypatch.setattr(audio.sys, "platform", "win32")
     assert audio.blocksize(2000) == 2000
+
+
+def test_updater_ssl_context_falls_back_to_system_certs(monkeypatch):
+    import builtins
+    import ssl
+    from lt import updater
+    real = builtins.__import__
+    monkeypatch.setattr(builtins, "__import__", lambda n, *a, **k: (_ for _ in ()).throw(ImportError()) if n == "certifi" else real(n, *a, **k))
+    seen = []
+    monkeypatch.setattr(ssl, "create_default_context", lambda cafile=None: seen.append(cafile) or "ctx")
+    monkeypatch.setattr(updater.Path, "exists", lambda self: str(self) == "/etc/ssl/cert.pem")
+    assert updater._ssl_context() == "ctx" and seen == ["/etc/ssl/cert.pem"]

@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.22.5",
+    "items": [
+      "Fixed: \"Check for updates\" on a Mac still failing with a certificate error. If the app's own certificate list is missing, it now uses the Mac's built-in one."
+    ]
+  },
+  {
     "v": "2.22.4",
     "items": [
       "Fixed: \"Check for updates\" failing on a Mac even with working wifi (the Mac's Python had no security certificates to check GitHub with). The reason for any failed check is now also written to the log."
