@@ -145,3 +145,26 @@ def test_segmenter_in_a_noisy_room():
             spoken += len(got[1])
     assert cuts >= 10                      # cuts at the pauses, not only at the 14 s cap
     assert spoken > 0.85 * 16000 * 60      # a quiet speaker over a fan is still kept
+
+
+def test_pause_skips_audio_and_keeps_times_in_step(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "load_model", lambda name, progress=None: FakeModel())
+    written = []
+    real = audio.write_block
+    monkeypatch.setattr(audio, "write_block", lambda w, b: (written.append(1), real(w, b)))
+    s = store.Session.create("T2", root=tmp_path)
+    e = engine.Engine(s, lambda i, seg: None, lambda m: None)
+    e.start({"Mic": FakeDev(0.1)}, "small", "en", False, "")
+    time.sleep(1.0)
+    e.pause()
+    time.sleep(0.3)                               # let the capture loop notice
+    n, at_pause = len(written), e.elapsed()
+    time.sleep(1.5)
+    assert len(written) == n                      # nothing is saved while paused
+    assert abs(e.elapsed() - at_pause) < 0.01     # the clock stands still
+    e.resume()
+    time.sleep(1.0)
+    assert len(written) > n                       # and it carries on after
+    e.stop()
+    s2 = store.Session.load(s.folder)
+    assert len(s2.meta["pauses"]) == 1 and s2.meta["pauses"][0]["s"] >= 1.7

@@ -413,11 +413,18 @@ def test_tray_menu_follows_recording_state_and_survives_missing_screen():
         calls = []
         def start_recording(self, *a, **k): self.calls.append(("start", a, k)); self.recording = True
         def stop_recording(self): self.calls.append("stop"); self.recording = False
+        paused = False
+        def pause_recording(self): self.paused = True
+        def resume_recording(self): self.paused = False
     s = St()
     assert tray.menu_items(s)[1] == ("Start recording", "start")
     opened = []
     assert tray.do(s, "start", lambda: opened.append(1)) == "" and s.calls[0][1][2] == "ACC201" and opened
-    assert tray.menu_items(s)[1] == ("Stop recording", "stop")
+    assert tray.menu_items(s)[1] == ("Pause recording", "pause")
+    tray.do(s, "pause", lambda: None)
+    assert tray.menu_items(s)[1] == ("Resume recording", "resume")
+    tray.do(s, "resume", lambda: None)
+    assert tray.menu_items(s)[2] == ("Stop recording", "stop")
     tray.do(s, "stop", lambda: None)
     assert s.calls[-1] == "stop"
     s.start_recording = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("No microphone found."))

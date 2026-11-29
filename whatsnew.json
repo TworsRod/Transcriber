@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.23.0",
+    "items": [
+      "New: Pause and Resume while recording. Press Pause (or Alt+P, or use the corner icon) and nothing is heard, saved or typed until you resume, then it carries on in the same note. The timer stops while paused, and the transcript shows a small Paused line where you stopped."
+    ]
+  },
+  {
     "v": "2.22.6",
     "items": [
       "Better handling of the microphone hearing your speakers when Microphone and Computer audio are both on. Microphone lines that repeat what the computer said (even a rougher or shorter version of it) are now dropped, and the computer's own clean line is always kept. Microphone lines now appear about 4 seconds later in this mode, so the computer's version is written first."
