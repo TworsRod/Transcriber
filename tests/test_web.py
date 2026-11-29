@@ -2,7 +2,7 @@ import json, sys, threading, time, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fakes
-from lt import web
+from lt import config, web
 
 
 def _call(port, path, body=None, cookie="lt=tok", method=None):
@@ -25,6 +25,8 @@ def test_api_flow(tmp_path):
             assert False
         except urllib.error.HTTPError as e:
             assert e.code == 401
+        rels = json.loads(_call(port, "/api/changelog")[1])["releases"]
+        assert rels[0]["v"] == config.app_version() and rels[-1]["v"] == "1.0.0"
         _, b = _call(port, "/api/sessions")
         sessions = json.loads(b)["sessions"]
         assert len(sessions) == 4 and sessions[0]["preview"]
