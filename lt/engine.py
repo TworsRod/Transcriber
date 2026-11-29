@@ -281,19 +281,23 @@ class Engine:
             self.warned_src.add(label)  # the computer's own sound is silent while something else is not
             self.on_status("No computer sound heard yet. Check the video is playing, the volume is up, and Windows is playing through the same output you ticked.")
 
+    ECHO_HOLD = 4.0  # seconds a microphone line waits, so the computer audio's version of the same words is written first
+
+    def _hold_mic(self, label):
+        return len(self.parts) > 1 and not label.endswith("(computer audio)") and any(l.endswith("(computer audio)") for l in self.parts)
+
     def is_echo(self, label, start, end, text):
-        """With microphone + computer audio, the mic also hears the speakers. Skip a line that
-        repeats what the other source just produced."""
-        if len(self.parts) < 2:
+        """With microphone + computer audio, the mic also hears the speakers. Skip a microphone line whose words
+        mostly appear, in order, in what the other source said around the same time. Computer audio is never skipped."""
+        if len(self.parts) < 2 or label.endswith("(computer audio)"):
             return False
-        a = _norm(text)
-        for g in list(self.session.segments)[-12:]:
-            if g.get("source") == label or g["t1"] < start - 4 or g["t0"] > end + 4:
-                continue
-            b = _norm(g["text"])
-            if a and b and difflib.SequenceMatcher(None, a, b).ratio() >= 0.8:
-                return True
-        return False
+        a = _norm(text).split()
+        other = [w for g in list(self.session.segments)[-20:]
+                 if g.get("source") != label and g["t1"] >= start - 6 and g["t0"] <= end + 6 for w in _norm(g["text"]).split()]
+        if not a or not other:
+            return False
+        hit = sum(m.size for m in difflib.SequenceMatcher(None, a, other, autojunk=False).get_matching_blocks())
+        return hit / len(a) >= (0.7 if len(a) >= 3 else 0.99)  # one or two words must match exactly, so a quick "yes" survives
 
     def _prompt(self, label):
         return " ".join(p for p in (self.glossary, self.last_text.get(label, "")) if p) or None
@@ -329,10 +333,20 @@ class Engine:
             self.on_partial(label, text)
 
     def _transcribe_loop(self):
-        while not (self.stop_flag.is_set() and self.chunks.empty() and
+        held = []  # (ready time, chunk): microphone chunks waiting out ECHO_HOLD
+        while not (self.stop_flag.is_set() and self.chunks.empty() and not held and
                    not any(t.is_alive() for t in self.threads[1:])):
+            ready = next((h for h in held if h[0] <= time.time() or self.stop_flag.is_set()), None)
             try:
-                label, start, chunk = self.chunks.get(timeout=0.05)
+                if ready:
+                    held.remove(ready)
+                    label, start, chunk = ready[1]
+                else:
+                    item = self.chunks.get(timeout=0.05)
+                    if self._hold_mic(item[0]):
+                        held.append((time.time() + self.ECHO_HOLD, item))
+                        continue
+                    label, start, chunk = item
             except queue.Empty:
                 job = self._take_partial() if self.partials else None
                 if job:
