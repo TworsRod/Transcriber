@@ -891,6 +891,7 @@ function settingsView() {
     <div class="row"><button class="btn" id="del-old" type="button">Delete audio older than 30 days</button><span class="hint">Keeps transcripts and notes.</span></div>
     <div class="row"><label class="sr" for="wipe-word">Type DELETE to confirm</label><input class="input" id="wipe-word" style="max-width:12rem" placeholder="Type DELETE"><button class="btn btn-danger" id="wipe" type="button">Delete all notes and recordings</button></div>
     <span class="hint">This can't be undone. Settings and downloaded models stay.</span></section>
+  <section class="section"><h2>What's new</h2><p>Version ${esc(st.version)}. Every change the app has had, newest first.</p><div class="row"><button class="btn" id="cl-btn" type="button" aria-expanded="false">Show all changes</button></div><div id="cl" hidden></div></section>
   <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><label class="check"><input type="checkbox" id="check_updates" ${s.check_updates !== false ? "checked" : ""}><span>Look for updates when the app opens<small>This is the only time the app contacts the internet by itself. It asks GitHub for the version number and sends nothing about you.</small></span></label><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div><div class="row" id="rb-row" hidden><button class="btn" id="rb" type="button">Go back to the previous version</button><span class="hint" id="rb-msg"></span></div></section>
   <section class="section" data-level="adv"><h2>Your data</h2><p>Everything stays on this computer. No accounts, no ads, no fees, no tracking.</p>
     <div class="kv">${st.where.map(([l, p]) => `<b>${esc(l)}</b><span>${esc(p)}</span>`).join("")}</div>
@@ -935,6 +936,11 @@ function settingsView() {
   $("#bk-now").onclick = () => api("/api/backup", { body: {} }).then(() => toast("Backing up...", "info", 2000)).catch(fail);
   $("#open-data").onclick = () => api("/api/open-data-folder", { body: {} }).catch(fail);
   $("#quit").onclick = () => api("/api/quit", { body: {} }).then(() => { document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Live Transcriber has quit. You can close this window.</p>`; }).catch(fail);
+  $("#cl-btn").onclick = async () => {
+    const box = $("#cl"), open = box.hidden;
+    if (open && !box.innerHTML) { try { box.innerHTML = (await api("/api/changelog")).releases.map((r) => `<p><strong>${esc(r.v)}</strong></p><ul>${r.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`).join(""); } catch (e) { return fail(e); } }
+    box.hidden = !open; $("#cl-btn").textContent = open ? "Hide changes" : "Show all changes"; $("#cl-btn").setAttribute("aria-expanded", String(open));
+  };
   $("#chk").onclick = async () => { $("#upd-msg").textContent = "Checking..."; try { const r = await api("/api/update/check", { body: {} }); S.state.update = r.newer ? r.version : null; paintBanner(); $("#upd-msg").textContent = r.newer ? `Version ${r.version} is ready.` : "You're up to date."; $("#upd2").hidden = !r.newer; } catch (e) { $("#upd-msg").textContent = e.message; } };
   $("#upd2").onclick = applyUpdate;
   const gpuInfo = () => api("/api/gpu").then((g) => { $("#gpu-sum").textContent = g.summary; $("#gpu-install").hidden = !g.can_install; $("#gpu-remove").hidden = !g.installed; }).catch(() => {});

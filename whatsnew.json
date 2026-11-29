@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.24.0",
+    "items": [
+      "New: Settings now has a \"What's new\" section where you can read the whole history of changes, newest first. It works offline and is just a list kept inside the app."
+    ]
+  },
+  {
     "v": "2.23.0",
     "items": [
       "New: Pause and Resume while recording. Press Pause (or Alt+P, or use the corner icon) and nothing is heard, saved or typed until you resume, then it carries on in the same note. The timer stops while paused, and the transcript shows a small Paused line where you stopped."
@@ -134,6 +140,154 @@
     "v": "2.12.0",
     "items": [
       "Settings > Speed and fixes can install NVIDIA graphics card support in one click."
+    ]
+  },
+  {
+    "v": "2.11.0",
+    "items": [
+      "Auto chapters: long recordings get headings you can jump between.",
+      "The app can sit in the system tray (Windows) or menu bar (Mac).",
+      "Slide capture now uses a single window."
+    ]
+  },
+  {
+    "v": "2.10.0",
+    "items": [
+      "You can run several transcriptions at once. A Running panel shows each one, with a queue and a Cancel button.",
+      "Work carries on if you leave the page."
+    ]
+  },
+  {
+    "v": "2.9.0",
+    "items": [
+      "Use your phone as a wireless microphone over your home or school Wi-Fi. Scan a QR code to pair it. Nothing leaves your network."
+    ]
+  },
+  {
+    "v": "2.8.0",
+    "items": [
+      "New Benchmark button to see how fast your computer transcribes.",
+      "Safer use of NVIDIA graphics cards, plus a Repair button.",
+      "Updates can be rolled back to the previous version.",
+      "The error log hides personal details."
+    ]
+  },
+  {
+    "v": "2.7.0",
+    "items": [
+      "Tighter security.",
+      "Paste a YouTube link to transcribe it.",
+      "Export to PowerPoint, Word and PDF.",
+      "Friendlier wording and accessibility fixes."
+    ]
+  },
+  {
+    "v": "2.6.0",
+    "items": [
+      "Faster at spotting when someone finishes a sentence.",
+      "Repeated lines caused by echo are removed.",
+      "Catch-up mode when the computer falls behind.",
+      "The speech model unloads itself when idle, and long transcripts scroll smoothly."
+    ]
+  },
+  {
+    "v": "2.5.2",
+    "items": [
+      "Stronger protection against accidentally sharing personal files, plus a privacy test and notes."
+    ]
+  },
+  {
+    "v": "2.5.1",
+    "items": [
+      "The speech model loads without internet once downloaded.",
+      "You can turn the update check off."
+    ]
+  },
+  {
+    "v": "2.5.0",
+    "items": [
+      "Pick a speech model and download it with one click.",
+      "Choose a backup folder.",
+      "Display options.",
+      "A first-run checklist."
+    ]
+  },
+  {
+    "v": "2.4.0",
+    "items": [
+      "Improve transcript: re-run with a bigger model for better accuracy.",
+      "The app learns from your corrections.",
+      "Singapore English preset.",
+      "Noise reduction."
+    ]
+  },
+  {
+    "v": "2.3.0",
+    "items": [
+      "Search jumps to the moment in the recording.",
+      "Deadlines can be saved to your calendar (.ics).",
+      "What did I miss: catch up on the last few minutes.",
+      "Flag moments, notes history and keyboard shortcuts."
+    ]
+  },
+  {
+    "v": "2.2.0",
+    "items": [
+      "Test my setup checks your microphone and sound, with a level meter and a warning if nothing is heard.",
+      "Privacy and storage page.",
+      "An overall summary for long sessions."
+    ]
+  },
+  {
+    "v": "2.1.0",
+    "items": [
+      "Recordings survive a crash.",
+      "Choose a note style.",
+      "Type your own notes while recording.",
+      "Remembers speaker names.",
+      "Speed check and a battery saver."
+    ]
+  },
+  {
+    "v": "2.0.0",
+    "items": [
+      "A new notes-first screen.",
+      "The speech model is kept loaded so it starts faster.",
+      "Live typing is lighter on the computer.",
+      "Notes stream in as they are written."
+    ]
+  },
+  {
+    "v": "1.3.0",
+    "items": [
+      "Add recordings and transcripts you already have.",
+      "Deleting sends files to the Recycle Bin or Trash.",
+      "A button to open the data folder."
+    ]
+  },
+  {
+    "v": "1.2.0",
+    "items": [
+      "Live typing: words appear as they are spoken.",
+      "Course materials can be kept per module."
+    ]
+  },
+  {
+    "v": "1.1.1",
+    "items": [
+      "Fixed: pressing Stop while the model was still loading."
+    ]
+  },
+  {
+    "v": "1.1.0",
+    "items": [
+      "Speaker labels that work offline."
+    ]
+  },
+  {
+    "v": "1.0.0",
+    "items": [
+      "First full version: library, timestamps, audio replay, importing files, export, translation, questions about your notes, live notes and an updater."
     ]
   }
 ]
