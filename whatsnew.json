@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.22.4",
+    "items": [
+      "Fixed: \"Check for updates\" failing on a Mac even with working wifi (the Mac's Python had no security certificates to check GitHub with). The reason for any failed check is now also written to the log."
+    ]
+  },
+  {
     "v": "2.22.3",
     "items": [
       "Fixed: on a Mac the microphone failed to open (\"blocksize must be between 15.0 and 512\"), so recording and Test my setup now work with the microphone too."

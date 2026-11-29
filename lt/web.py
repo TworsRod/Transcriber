@@ -246,8 +246,9 @@ class Handler(BaseHTTPRequestHandler):
             from . import updater
             try:
                 remote = updater.remote_version()
-            except Exception:
-                raise ApiError("Couldn't check for updates. Either you're offline or the project page isn't public.")
+            except Exception as e:
+                print(f"Update check failed: {e!r}", file=sys.stderr)  # goes to the shareable log
+                raise ApiError("Couldn't check for updates. Either you're offline or the project page isn't public. (Details are in the log under Settings, Help.)")
             newer = updater.vtuple(remote) > updater.vtuple(config.app_version())
             a.update_info = remote if newer else None
             return self._json({"newer": newer, "version": remote, "current": config.app_version()})
