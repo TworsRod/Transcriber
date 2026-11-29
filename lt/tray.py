@@ -7,9 +7,11 @@ def menu_items(state):
     """What the menu shows right now: [(label, action)]. Pure logic, so it can be tested without a screen."""
     busy = state.starting
     rec = state.recording
-    return [("Open Live Transcriber", "open"),
-            ("Stop recording" if rec else ("Starting..." if busy else "Start recording"), "stop" if rec else "start"),
-            ("Quit", "quit")]
+    items = [("Open Live Transcriber", "open"),
+             ("Stop recording" if rec else ("Starting..." if busy else "Start recording"), "stop" if rec else "start")]
+    if rec and not busy:
+        items.insert(1, ("Resume recording", "resume") if getattr(state, "paused", False) else ("Pause recording", "pause"))
+    return items + [("Quit", "quit")]
 
 
 def do(state, action, open_window):
@@ -24,6 +26,11 @@ def do(state, action, open_window):
             open_window()
         except Exception as e:
             return str(e)
+    elif action in ("pause", "resume"):
+        try:
+            (state.pause_recording if action == "pause" else state.resume_recording)()
+        except Exception as e:
+            return str(e)
     elif action == "stop":
         try:
             state.stop_recording()
@@ -34,12 +41,16 @@ def do(state, action, open_window):
     return ""
 
 
-def _image(recording):
+def _image(recording, paused=False):
     from PIL import Image, ImageDraw
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.ellipse((6, 6, 58, 58), fill=(200, 56, 45, 255) if recording else (29, 107, 85, 255))
-    d.ellipse((24, 24, 40, 40), fill=(255, 255, 255, 255)) if recording else d.rectangle((26, 20, 38, 44), fill=(255, 255, 255, 255))
+    d.ellipse((6, 6, 58, 58), fill=(214, 140, 20, 255) if paused else (200, 56, 45, 255) if recording else (29, 107, 85, 255))
+    if paused:
+        d.rectangle((21, 20, 29, 44), fill=(255, 255, 255, 255))
+        d.rectangle((35, 20, 43, 44), fill=(255, 255, 255, 255))
+    else:
+        d.ellipse((24, 24, 40, 40), fill=(255, 255, 255, 255)) if recording else d.rectangle((26, 20, 38, 44), fill=(255, 255, 255, 255))
     return img
 
 
@@ -73,11 +84,11 @@ def make(state, open_window):
     def keep_in_step():
         was = None
         while not state.quit_event.wait(1):
-            rec = state.recording
+            rec = (state.recording, state.paused)
             if rec != was:
                 was = rec
-                icon.icon = _image(rec)
-                icon.title = "Live Transcriber: recording" if rec else "Live Transcriber"
+                icon.icon = _image(*rec)
+                icon.title = "Live Transcriber: paused" if rec[1] else "Live Transcriber: recording" if rec[0] else "Live Transcriber"
                 icon.menu = build()
                 try:
                     icon.update_menu()
