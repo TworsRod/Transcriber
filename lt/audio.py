@@ -145,6 +145,90 @@ class Segmenter:
         return start, chunk
 
 
+class EchoCanceller:
+    """Takes the computer's own sound out of the microphone, so the mic hears you and not the speakers.
+    The computer audio (what the speakers play) is the reference: an adaptive filter learns how that sound
+    reaches the mic (delay, room, speaker) and subtracts it. Frequency-domain partitioned NLMS, plain numpy, no downloads.
+    Reference and mic are paired by sample count; the filter covers about 64 ms of 'mic ahead' up to ~450 ms of delay."""
+    B, P, LEAD = 512, 16, 2   # block size, partitions (P*B = 512 ms filter), blocks the reference runs ahead of the mic
+
+    def __init__(self, mu=0.5):
+        import threading
+        self.mu = mu
+        self.W = np.zeros((self.P, self.B + 1), dtype=np.complex128)
+        self.Xh = np.zeros_like(self.W)
+        self.pw = np.full(self.B + 1, 1e-3)
+        self.prev = np.zeros(self.B, dtype=np.float32)
+        self.rbuf = np.zeros(0, dtype=np.float32)
+        self.mbuf = np.zeros(0, dtype=np.float32)
+        self.primed = False
+        self.lock = threading.Lock()
+
+    def push_ref(self, block):
+        with self.lock:
+            self.rbuf = np.concatenate([self.rbuf, np.asarray(block, dtype=np.float32)])
+
+    def process(self, block):
+        """Feed one block of microphone audio; returns the cleaned audio that is ready (may be shorter or empty at first)."""
+        with self.lock:
+            self.mbuf = np.concatenate([self.mbuf, np.asarray(block, dtype=np.float32)])
+            return self._drain(final=False)
+
+    def flush(self):
+        with self.lock:
+            out = self._drain(final=True)
+            rest, self.mbuf = self.mbuf, np.zeros(0, dtype=np.float32)
+            return np.concatenate([out, rest])
+
+    def _ref_block(self, final):
+        B = self.B
+        if len(self.rbuf) >= B:
+            x, self.rbuf = self.rbuf[:B], self.rbuf[B:]
+            return x
+        if final or len(self.mbuf) > SAMPLE_RATE * 0.75:  # the reference isn't arriving: carry on without it rather than stall the mic
+            return np.zeros(B, dtype=np.float32)
+        return None
+
+    def _drain(self, final):
+        B, out = self.B, []
+        while not self.primed:  # let the reference get LEAD blocks ahead first
+            if len(self.rbuf) < B * self.LEAD and not final and len(self.mbuf) <= SAMPLE_RATE * 0.75:
+                return np.zeros(0, dtype=np.float32)
+            for _ in range(self.LEAD):
+                self._push_spectrum(self._ref_block(True))
+            self.primed = True
+        while len(self.mbuf) >= B:
+            x = self._ref_block(final)
+            if x is None:
+                break
+            d, self.mbuf = self.mbuf[:B], self.mbuf[B:]
+            out.append(self._step(x, d))
+        return np.concatenate(out) if out else np.zeros(0, dtype=np.float32)
+
+    def _push_spectrum(self, x):
+        X = np.fft.rfft(np.concatenate([self.prev, x]))
+        self.prev = x
+        self.Xh = np.roll(self.Xh, 1, axis=0)
+        self.Xh[0] = X
+        return X
+
+    def _step(self, x, d):
+        B = self.B
+        X = self._push_spectrum(x)
+        y = np.fft.irfft((self.W * self.Xh).sum(0))[B:]
+        e = d - y.astype(np.float32)
+        self.pw = 0.9 * self.pw + 0.1 * np.abs(X) ** 2
+        if float(np.dot(x, x)) > 1e-6 * B:  # nothing playing: nothing to learn from
+            E = np.fft.rfft(np.concatenate([np.zeros(B), e]))
+            grad = np.conj(self.Xh) * E / (self.P * self.pw + 1e-6)
+            g = np.fft.irfft(grad, axis=1)
+            g[:, B:] = 0  # keep the filter causal within each partition
+            self.W += self.mu * np.fft.rfft(g, axis=1)
+        if float(np.dot(e, e)) > 1.2 * float(np.dot(d, d)) + 1e-9:  # never let a confused filter make the mic worse
+            return d
+        return e
+
+
 def open_wav_writer(path):
     w = wave.open(str(path), "wb")
     w.setnchannels(1)
