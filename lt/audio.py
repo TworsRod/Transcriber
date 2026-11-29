@@ -35,6 +35,11 @@ def import_soundcard():
 VIRTUAL_INPUTS = ("blackhole", "loopback", "soundflower", "ishowu")  # free/paid virtual cables a Mac can record from
 
 
+def blocksize(n):
+    """The Mac's audio layer (soundcard/CoreAudio) refuses blocksizes over 512. record(numframes=...) can still ask for more at once."""
+    return min(n, 512) if sys.platform == "darwin" else n
+
+
 def list_sources():
     """Return (computer_audio_sources, microphones) as {label: soundcard device}."""
     sc = import_soundcard()

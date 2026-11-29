@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.22.3",
+    "items": [
+      "Fixed: on a Mac the microphone failed to open (\"blocksize must be between 15.0 and 512\"), so recording and Test my setup now work with the microphone too."
+    ]
+  },
+  {
     "v": "2.22.2",
     "items": [
       "Fixed: computer audio on a Mac. The app now looks for BlackHole (or a similar free audio cable) and records from it, instead of trying to record the speakers, which Macs don't allow. If BlackHole isn't found, the hint now says to quit and reopen the app after installing it."
