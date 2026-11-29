@@ -170,6 +170,7 @@ class Engine:
         self.model = None
         self.last_text = {}
         self.parts = {}
+        self.aec = {}              # microphone label -> EchoCanceller (only when computer audio is recorded too)
         self.reduce_noise = False
         self.fix = lambda text: text   # learned corrections, set by the app
 
@@ -187,6 +188,9 @@ class Engine:
         self.session.meta["language"] = language
         self.session.save()
         self.parts = {}
+        loop = [l for l in sources if l.endswith("(computer audio)")]
+        # a microphone next to speakers hears the computer's sound too: learn it from the computer audio and subtract it
+        self.aec = {l: audio.EchoCanceller() for l in sources if loop and l not in loop}
         t = threading.Thread(target=self._transcribe_loop, daemon=True)
         t.start()
         self.threads = [t]
@@ -277,6 +281,13 @@ class Engine:
                             continue
                         was_paused = False
                         block = np.asarray(data, dtype=np.float32).reshape(-1)
+                        if label in self.aec:
+                            block = self.aec[label].process(block)
+                            if not len(block):
+                                continue
+                        elif self.aec and label.endswith("(computer audio)"):
+                            for c in self.aec.values():
+                                c.push_ref(block)
                         audio.write_block(writer, block)
                         self._level(label, block)
                         if time.time() - last_flush > 5:
@@ -300,6 +311,13 @@ class Engine:
                                     last_len = len(seg.buf)
                                     with self.lock:
                                         self.pending[label] = snap
+                    if label in self.aec:  # the last bit of audio the echo canceller was still holding
+                        tail = self.aec[label].flush()
+                        if len(tail):
+                            audio.write_block(writer, tail)
+                            got = seg.feed(tail)
+                            if got is not None:
+                                self.chunks.put((label, got[0], got[1]))
                     got = seg.flush()
                     if got is not None:
                         self.chunks.put((label, got[0], got[1]))
@@ -333,18 +351,31 @@ class Engine:
     def _hold_mic(self, label):
         return len(self.parts) > 1 and not label.endswith("(computer audio)") and any(l.endswith("(computer audio)") for l in self.parts)
 
-    def is_echo(self, label, start, end, text):
-        """With microphone + computer audio, the mic also hears the speakers. Skip a microphone line whose words
-        mostly appear, in order, in what the other source said around the same time. Computer audio is never skipped."""
+    def strip_echo(self, label, start, end, text):
+        """With microphone + computer audio, the mic can still hear the speakers. Take out the words of a microphone line
+        that repeat, in a run of 3 or more, what the other source said around the same time, and keep the rest (that is you
+        talking over it). A line that is nearly all echo comes back empty. Computer audio is never touched."""
         if len(self.parts) < 2 or label.endswith("(computer audio)"):
-            return False
-        a = _norm(text).split()
+            return text
+        words = text.split()
+        toks = [(i, t) for i, w in enumerate(words) for t in _norm(w).split()]
         other = [w for g in list(self.session.segments)[-20:]
                  if g.get("source") != label and g["t1"] >= start - 6 and g["t0"] <= end + 6 for w in _norm(g["text"]).split()]
-        if not a or not other:
-            return False
-        hit = sum(m.size for m in difflib.SequenceMatcher(None, a, other, autojunk=False).get_matching_blocks())
-        return hit / len(a) >= (0.7 if len(a) >= 3 else 0.99)  # one or two words must match exactly, so a quick "yes" survives
+        if not toks or not other:
+            return text
+        blocks = difflib.SequenceMatcher(None, [t for _, t in toks], other, autojunk=False).get_matching_blocks()
+        hit = sum(m.size for m in blocks)
+        n = len(toks)
+        if n < 3:
+            return "" if hit == n else text  # one or two words must match exactly, so a quick "yes" survives
+        gone = {toks[k][0] for m in blocks if m.size >= 3 for k in range(m.a, m.a + m.size)}
+        kept = [w for i, w in enumerate(words) if i not in gone]
+        if hit / n >= 0.7 and (not gone or len(kept) <= 1):
+            return ""  # a rough hearing of the same words
+        return text if not gone else ("" if len(kept) <= 1 else " ".join(kept))
+
+    def is_echo(self, label, start, end, text):
+        return not self.strip_echo(label, start, end, text)
 
     def _prompt(self, label):
         return " ".join(p for p in (self.glossary, self.last_text.get(label, "")) if p) or None
@@ -413,8 +444,10 @@ class Engine:
                     condition_on_previous_text=False)
                 text = self.fix(" ".join(s.text.strip() for s in segments).strip())
                 end = start + len(chunk) / SAMPLE_RATE
-                if text and self.is_echo(label, start, end, text):
-                    continue  # the microphone heard the speakers: this line is already there from the other source
+                if text:
+                    text = self.strip_echo(label, start, end, text)  # the microphone heard the speakers: those words are already there from the other source
+                    if not text:
+                        continue
                 if text:
                     self.last_text[label] = text[-200:]
                     idx = self.session.add_segment(start, end, text, source=label)

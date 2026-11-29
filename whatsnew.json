@@ -1,5 +1,12 @@
 [
   {
+    "v": "2.25.0",
+    "items": [
+      "Talking over a video with Microphone and Computer audio both on: the app now subtracts the computer's sound from your microphone (echo cancellation, all on your computer), so your own voice is picked up instead of being drowned out by the speakers.",
+      "If some echo is still heard, only the repeated words are removed from the microphone line and your own words are kept (before, a whole line could be dropped)."
+    ]
+  },
+  {
     "v": "2.24.0",
     "items": [
       "New: Settings now has a \"What's new\" section where you can read the whole history of changes, newest first. It works offline and is just a list kept inside the app."

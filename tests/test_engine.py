@@ -168,3 +168,41 @@ def test_pause_skips_audio_and_keeps_times_in_step(tmp_path, monkeypatch):
     e.stop()
     s2 = store.Session.load(s.folder)
     assert len(s2.meta["pauses"]) == 1 and s2.meta["pauses"][0]["s"] >= 1.7
+
+
+def test_echo_canceller_removes_speaker_sound_but_keeps_the_voice():
+    sr = 16000
+    rng = np.random.default_rng(3)
+
+    def speechlike(n):
+        x = np.convolve(rng.standard_normal(n), np.hanning(8), "same")
+        return (x * np.clip(np.sin(np.arange(n) / sr * 9.4) + 0.3, 0, None) * 0.1).astype(np.float32)
+    n = sr * 30
+    ref = speechlike(n)
+    h = np.zeros(3000)
+    h[640], h[730], h[1040] = 0.6, 0.25, -0.1  # 40 ms delay plus a couple of room bounces
+    near = np.zeros(n, dtype=np.float32)
+    near[20 * sr:28 * sr] = speechlike(8 * sr) * 3  # you talking over the video
+    mic = (np.convolve(ref, h)[:n] + near).astype(np.float32)
+    ec = audio.EchoCanceller()
+    outs = []
+    for i in range(0, n, 2000):
+        ec.push_ref(ref[i:i + 2000])
+        outs.append(ec.process(mic[i:i + 2000]))
+    outs.append(ec.flush())
+    out = np.concatenate(outs)
+    assert len(out) == n
+    db = lambda a: 10 * np.log10(np.mean(a ** 2) + 1e-12)
+    assert db(mic[10 * sr:19 * sr]) - db(out[10 * sr:19 * sr]) > 15  # speaker sound mostly gone
+    assert np.corrcoef(out[20 * sr:28 * sr], near[20 * sr:28 * sr])[0, 1] > 0.8  # your voice survives
+
+
+def test_talking_over_the_video_keeps_your_words():
+    s = store.Session.create("E2", root=Path(__import__("tempfile").mkdtemp()))
+    e = engine.Engine(s, lambda i, g: None, lambda m: None)
+    e.parts = {"Speakers (computer audio)": 1, "Mic": 2}
+    s.add_segment(10, 14, "under the old standard operating leases stayed off the balance sheet", "Speakers (computer audio)")
+    out = e.strip_echo("Mic", 10.2, 14.4, "under the old standard operating leases wait can you repeat that stayed off the balance sheet")
+    assert out == "wait can you repeat that"
+    assert e.strip_echo("Mic", 10.2, 14.4, "under the old standard operating leases stayed off the balance sheet") == ""
+    assert e.strip_echo("Mic", 10.2, 14.4, "can you repeat that") == "can you repeat that"
