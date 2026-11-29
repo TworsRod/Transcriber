@@ -18,16 +18,29 @@ SKIP_DIRS = {".git", ".venv", "python", "__pycache__", ".github", ".previous"}
 KEEP_EXISTING_EXT = {".bat", ".command"}
 
 
-def _urlopen(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": "LiveTranscriber-updater"})
-    ctx = None
-    try:  # python.org Python on a Mac ships with no root certificates, so every https address fails; certifi has them
+def _ssl_context():
+    """python.org Python on a Mac ships with no root certificates, so every https address fails. Use certifi's if the app has it,
+    else the Mac's own list; None means the Python default."""
+    import ssl
+    paths = []
+    try:
         import certifi
-        import ssl
-        ctx = ssl.create_default_context(cafile=certifi.where())
+        paths.append(certifi.where())
     except Exception:
         pass
-    return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+    paths += ["/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"]  # macOS system roots
+    for p in paths:
+        if Path(p).exists():
+            try:
+                return ssl.create_default_context(cafile=p)
+            except Exception:
+                pass
+    return None
+
+
+def _urlopen(url, timeout=20):
+    req = urllib.request.Request(url, headers={"User-Agent": "LiveTranscriber-updater"})
+    return urllib.request.urlopen(req, timeout=timeout, context=_ssl_context())
 
 
 def vtuple(v):
