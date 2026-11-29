@@ -221,7 +221,7 @@ class Engine:
             follow = label.endswith("(computer audio)") and sys.platform == "win32"
             while True:
                 moved = None
-                with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=SAMPLE_RATE // 8) as rec:
+                with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=audio.blocksize(SAMPLE_RATE // 8)) as rec:
                     while not self.stop_flag.is_set():
                         if follow and time.time() - last_follow > 3:  # headphones plugged in or output switched: keep recording what is played
                             last_follow = time.time()
