@@ -20,7 +20,14 @@ KEEP_EXISTING_EXT = {".bat", ".command"}
 
 def _urlopen(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": "LiveTranscriber-updater"})
-    return urllib.request.urlopen(req, timeout=timeout)
+    ctx = None
+    try:  # python.org Python on a Mac ships with no root certificates, so every https address fails; certifi has them
+        import certifi
+        import ssl
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    return urllib.request.urlopen(req, timeout=timeout, context=ctx)
 
 
 def vtuple(v):
