@@ -32,13 +32,16 @@ def import_soundcard():
     return sc
 
 
+VIRTUAL_INPUTS = ("blackhole", "loopback", "soundflower", "ishowu")  # free/paid virtual cables a Mac can record from
+
+
 def list_sources():
     """Return (computer_audio_sources, microphones) as {label: soundcard device}."""
     sc = import_soundcard()
     com_init()
     computer, mics = {}, {}
-    try:  # Windows can record its own speakers ('loopback') with no extra software
-        speakers = list(sc.all_speakers())
+    try:  # Windows can record its own speakers ('loopback') with no extra software; Macs can't, so skip it there
+        speakers = [] if sys.platform == "darwin" else list(sc.all_speakers())
         try:  # the speaker you actually listen through goes first, so it is picked by default
             default = sc.default_speaker().name
             speakers.sort(key=lambda sp: sp.name != default)
@@ -56,9 +59,12 @@ def list_sources():
         pass
     for m in mic_list:
         mics[m.name] = m
-    for name, m in mics.items():  # Mac: BlackHole etc. show up as an input
-        if "blackhole" in name.lower() or "loopback" in name.lower():
-            computer[f"{name} (computer audio)"] = m
+    virtual = [(n, m) for n, m in mics.items() if any(k in n.lower() for k in VIRTUAL_INPUTS)]  # Mac: BlackHole etc. show up as an input
+    virtual.sort(key=lambda nm: "blackhole" not in nm[0].lower())  # BlackHole first, so it is the default pick
+    for name, m in virtual:
+        computer[f"{name} (computer audio)"] = m
+    if sys.platform == "darwin" and not virtual:
+        print(f"Mac: no BlackHole-style input among {len(mics)} input devices. Install BlackHole 2ch, then quit and reopen the app.", file=sys.stderr)
     return computer, mics
 
 

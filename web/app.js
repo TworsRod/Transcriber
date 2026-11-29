@@ -299,7 +299,7 @@ function homeView() {
   };
   [mic, comp, mod].forEach((el) => el.addEventListener("input", line)); line();
   api("/api/devices").then((d) => {
-    if (!d.computer.length) { $("#comp-note").textContent = S.state.platform === "darwin" ? "Needs BlackHole on a Mac. See Settings, Help." : "None found."; if (!d.computer.length) { comp.checked = false; comp.disabled = true; line(); } }
+    if (!d.computer.length) { $("#comp-note").textContent = S.state.platform === "darwin" ? "Needs BlackHole on a Mac. After installing it, quit and reopen this app. See Settings, Help." : "None found."; if (!d.computer.length) { comp.checked = false; comp.disabled = true; line(); } }
     if (!d.mics.length) { mic.disabled = true; mic.checked = false; if (d.computer.length) comp.checked = true; line(); }
   }).catch(fail);
   $("#go").onclick = async () => {
