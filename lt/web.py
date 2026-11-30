@@ -613,6 +613,7 @@ class Handler(BaseHTTPRequestHandler):
             n = int(n) if str(n or "").isdigit() and int(n) > 0 else None
             if live:
                 raise ApiError("Stop recording first.")
+            extras.need("speakers")
             return self._json(a.start_job("speakers", sid, lambda progress: diarize.label_session(s, n, progress)))
         if rest == ["separate"] and m == "POST":
             if live:
@@ -775,6 +776,7 @@ class Handler(BaseHTTPRequestHandler):
         from . import engine as eng, youtube
         from .importer import import_file
         a = self.app
+        extras.need("youtube")  # before the job starts, so the app can offer Install (a job error can't)
         try:
             url = youtube.check_url(url)
         except ValueError as e:

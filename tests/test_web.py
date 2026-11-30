@@ -288,7 +288,7 @@ def test_optional_addons_are_offered_not_crashed(tmp_path, monkeypatch):
     from lt import extras, gpu
     fakes.install(tmp_path, pace=0.002)
     real = extras.have
-    gone = {"docx"}
+    gone = {"docx", "youtube"}
     monkeypatch.setattr(extras, "have", lambda f: False if f in gone else real(f))
     ran = []
 
@@ -312,6 +312,11 @@ def test_optional_addons_are_offered_not_crashed(tmp_path, monkeypatch):
         except urllib.error.HTTPError as e:
             body = json.loads(e.read())
             assert e.code == 409 and body["needs"] == "docx" and "Install" in body["error"]
+        try:  # a YouTube link must answer 409 up front, not fail later inside a background job
+            _call(port, "/api/import-url", {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"})
+            assert False
+        except urllib.error.HTTPError as e:
+            assert e.code == 409 and json.loads(e.read())["needs"] == "youtube"
         _call(port, "/api/extras/install", {"feature": "docx"})
         for _ in range(100):
             if ran:

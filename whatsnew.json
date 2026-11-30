@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.26.1",
+    "items": [
+      "Fixed: pasting a YouTube link on a computer that hadn't downloaded the YouTube add-on only showed an error and never offered the Install button. It now asks to download the small add-on (about 3 MB), installs it, and carries on with your link. The same fix applies to Speaker labels."
+    ]
+  },
+  {
     "v": "2.26.0",
     "items": [
       "New, optional: Separate overlapping voices. When people talk over each other, the app can now pull the voices apart after the recording and add the words it recovers under each speaker. Open a note's menu and press Separate overlapping voices, or turn it on in Settings, Recording to do it automatically after every recording (off by default). It runs only after you stop, so live typing is never slowed. The first time it downloads about 90 MB. It helps with overlaps but isn't perfect: in echoey or noisy rooms some words can stay garbled."
