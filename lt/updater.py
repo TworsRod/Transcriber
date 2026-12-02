@@ -4,9 +4,12 @@ import hashlib
 import io
 import json
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -18,10 +21,17 @@ SKIP_DIRS = {".git", ".venv", "python", "__pycache__", ".github", ".previous"}
 KEEP_EXISTING_EXT = {".bat", ".command"}
 
 
-def _ssl_context():
-    """python.org Python on a Mac ships with no root certificates, so every https address fails. Use certifi's if the app has it,
-    else the Mac's own list; None means the Python default."""
+def _ssl_contexts():
+    """Certificate lists to try, best first. Windows' own list (truststore) can fetch a missing middle certificate, which the
+    bundled lists can't, and that's what made updates fail now and then. python.org Python on a Mac ships with no roots at all,
+    so certifi's list or the Mac's own come next. Verification is never switched off."""
     import ssl
+    out = []
+    try:
+        import truststore
+        out.append(truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+    except Exception:
+        pass
     paths = []
     try:
         import certifi
@@ -32,15 +42,31 @@ def _ssl_context():
     for p in paths:
         if Path(p).exists():
             try:
-                return ssl.create_default_context(cafile=p)
+                out.append(ssl.create_default_context(cafile=p))
+                break
             except Exception:
                 pass
-    return None
+    out.append(ssl.create_default_context())
+    return out
 
 
-def _urlopen(url, timeout=20):
+def _urlopen(url, timeout=20, tries=4):
+    """Open an address, trying each certificate list in turn and retrying a few times (a flaky connection or a server that
+    briefly sends an incomplete certificate chain usually works a moment later)."""
     req = urllib.request.Request(url, headers={"User-Agent": "LiveTranscriber-updater"})
-    return urllib.request.urlopen(req, timeout=timeout, context=_ssl_context())
+    ctxs, last = _ssl_contexts(), None
+    for i in range(tries):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout, context=ctxs[i % len(ctxs)])
+        except urllib.error.HTTPError:
+            raise  # the server answered (e.g. not found): retrying won't help
+        except (urllib.error.URLError, OSError) as e:
+            last = e
+            if i < tries - 1:
+                time.sleep(i + 1)
+    secure = isinstance(getattr(last, "reason", last), ssl.SSLError)
+    raise ConnectionError("Couldn't make a secure connection to GitHub. Check your internet (and that your clock is right) and try again."
+                          if secure else "Couldn't reach GitHub. Check your internet and try again.") from last
 
 
 def vtuple(v):

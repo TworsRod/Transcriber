@@ -757,11 +757,35 @@ def test_updater_ssl_context_falls_back_to_system_certs(monkeypatch):
     import ssl
     from lt import updater
     real = builtins.__import__
-    monkeypatch.setattr(builtins, "__import__", lambda n, *a, **k: (_ for _ in ()).throw(ImportError()) if n == "certifi" else real(n, *a, **k))
+    monkeypatch.setattr(builtins, "__import__", lambda n, *a, **k: (_ for _ in ()).throw(ImportError()) if n in ("certifi", "truststore") else real(n, *a, **k))
     seen = []
     monkeypatch.setattr(ssl, "create_default_context", lambda cafile=None: seen.append(cafile) or "ctx")
     monkeypatch.setattr(updater.Path, "exists", lambda self: str(self) == "/etc/ssl/cert.pem")
-    assert updater._ssl_context() == "ctx" and seen == ["/etc/ssl/cert.pem"]
+    assert updater._ssl_contexts() == ["ctx", "ctx"] and seen == ["/etc/ssl/cert.pem", None]
+
+
+def test_urlopen_retries_certificate_errors_then_gives_a_plain_message(monkeypatch):
+    import pytest
+    import ssl
+    import urllib.error
+    from lt import updater
+    monkeypatch.setattr(updater.time, "sleep", lambda s: None)
+    monkeypatch.setattr(updater, "_ssl_contexts", lambda: ["a", "b"])
+    used = []
+
+    def flaky(req, timeout=0, context=None):
+        used.append(context)
+        if len(used) < 3:
+            raise urllib.error.URLError(ssl.SSLCertVerificationError("unable to get issuer certificate"))
+        return "ok"
+    monkeypatch.setattr(updater.urllib.request, "urlopen", flaky)
+    assert updater._urlopen("https://x") == "ok" and used == ["a", "b", "a"]
+
+    def always(req, timeout=0, context=None):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("unable to get issuer certificate"))
+    monkeypatch.setattr(updater.urllib.request, "urlopen", always)
+    with pytest.raises(ConnectionError, match="secure connection"):
+        updater._urlopen("https://x")
 
 
 def test_separate_overlap_regions_and_merge_rules():

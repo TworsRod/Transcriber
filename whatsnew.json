@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.40.1",
+    "items": [
+      "Updating is more reliable on Windows. The app now uses Windows' own list of trusted certificates and retries a few times, so the occasional \"certificate verify failed\" error should stop. If it still can't connect, it now says so in plain words."
+    ]
+  },
+  {
     "v": "2.40.0",
     "items": [
       "Settings is tidier. It now has clear groups: Recording, Accuracy & speed, Notes & AI, Study tools, Offline & downloads, Privacy & data, Advanced, Display, and Updates & help, with jump links at the top. Every setting has one short line, and longer detail sits behind a small More link.",

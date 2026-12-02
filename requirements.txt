@@ -4,3 +4,4 @@ av>=13,<17
 soundcard>=0.4.4
 numpy
 send2trash
+truststore>=0.9; python_version >= "3.10"
