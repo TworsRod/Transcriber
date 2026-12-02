@@ -847,8 +847,20 @@ function paintInterim() {
 /* audio */
 function paintPlayer() {
   const N = S.N, el = $("#player"); if (!el) return;
-  el.innerHTML = N.data.has_audio ? `<div class="player"><audio id="aud" controls preload="metadata" src="/api/session/${encodeURIComponent(N.id)}/audio"></audio></div>` : "";
-  const a = $("#aud"); if (a) a.ontimeupdate = () => highlight(a.currentTime);
+  if (!N.data.has_audio) { el.innerHTML = ""; return; }
+  if (S.rate == null) { S.rate = 1; try { const r = +localStorage.getItem("lt-rate"); if ([1, 1.5, 2].includes(r)) S.rate = r; } catch (e) { /* private window: start at normal speed */ } }
+  el.innerHTML = `<div class="player"><div class="player-row"><button class="btn" id="back" type="button" aria-label="Back 10 seconds" title="Back 10 seconds">&#8634; 10s</button>
+    <audio id="aud" controls preload="metadata" src="/api/session/${encodeURIComponent(N.id)}/audio"></audio>
+    <div class="seg" role="group" aria-label="Playback speed">${[1, 1.5, 2].map((r) => `<button class="btn" type="button" data-rate="${r}" aria-pressed="${r === S.rate}">${r}x</button>`).join("")}</div></div></div>`;
+  const a = $("#aud"); a.ontimeupdate = () => highlight(a.currentTime);
+  a.playbackRate = S.rate;
+  a.onloadedmetadata = () => { a.playbackRate = S.rate; };  // some browsers reset it when the file loads
+  $("#back").onclick = () => { a.currentTime = Math.max(0, a.currentTime - 10); };
+  el.querySelectorAll("[data-rate]").forEach((b) => b.onclick = () => {
+    S.rate = +b.dataset.rate; a.playbackRate = S.rate;
+    el.querySelectorAll("[data-rate]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    try { localStorage.setItem("lt-rate", String(S.rate)); } catch (e) { /* just not remembered */ }
+  });
 }
 function playFrom(t) { const a = $("#aud"); if (!a) return; a.currentTime = t; a.play().catch(() => {}); }
 function highlight(t) {

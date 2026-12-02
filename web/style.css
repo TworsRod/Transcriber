@@ -204,7 +204,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .livebar .timer { font-variant-numeric: tabular-nums; font-weight: 700; }
 .livebar .status { color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .player { position: fixed; left: 276px; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 8px 24px; z-index: 15; }
-.player audio { width: min(44rem, 100%); display: block; margin: 0 auto; height: 36px; }
+.player-row { display: flex; align-items: center; gap: 10px; max-width: 54rem; margin: 0 auto; }
+.player audio { flex: 1; min-width: 0; height: 36px; }
+.player .btn { padding: 6px 10px; white-space: nowrap; }
+.player .seg { margin: 0; flex: none; }
+@media (max-width: 640px) { .player-row { flex-wrap: wrap; justify-content: space-between; } .player audio { order: -1; flex: 1 1 100%; } }
 .ask-dock { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--line); padding: 12px 0 12px; }
 .ask-row { display: flex; gap: 8px; }
 .ask-row .input { flex: 1; }

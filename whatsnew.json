@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.35.0",
+    "items": [
+      "Easier replaying. The audio bar under a note now has a Back 10 seconds button for when you missed something, and 1x, 1.5x and 2x speed buttons for going through a lecture faster. The app remembers the speed you picked."
+    ]
+  },
+  {
     "v": "2.34.0",
     "items": [
       "Note styles you can edit. Under Settings, Note styles, you can change the headings the AI writes your notes under, or add your own. Two new styles come ready-made: Worked example (problem, method, step-by-step working, answer, common mistakes) and Case study (facts, issue, rule, application, conclusion, for law-style cases). Edit any style, add one such as Audit planning, and pick it for a note next to Write notes. Put back the original gets a changed style back to how it came."

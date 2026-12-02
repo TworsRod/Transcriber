@@ -7,6 +7,7 @@ Free, private, works offline. Nothing leaves your computer and nothing needs a s
 - Live transcription of your microphone (lectures) and/or computer audio (Zoom, Teams, videos), with timestamps. Words appear greyed as they're spoken, like live typing, then settle into the finished sentence
 - Course materials per module: add the lecturer's slides/PDFs/Word files so names and jargon are spelled correctly, and notes and answers use them
 - Saves the audio too: click any line in a transcript to replay it from that point
+- Player with a back-10-seconds button and 1x / 1.5x / 2x speed
 - Library of all your sessions by date and module, with search across everything
 - Import an existing audio or video recording and transcribe it
 - AI notes (summary, key points, definitions, examples, action items), plus optional live notes while you record
