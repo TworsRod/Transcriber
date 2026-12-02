@@ -103,7 +103,7 @@ class AppState:
     def session(self, sid):
         if self.rec is not None and self.rec.folder.name == sid:
             return self.rec  # the live one, so edits and text stay in step
-        if not re.fullmatch(r"[\w.\-]+", sid or ""):
+        if not re.fullmatch(r"\w[\w.\-]*", sid or ""):
             raise ApiError("Couldn't find that.", 404)
         folder = config.DATA_DIR / sid
         if not (folder / "meta.json").exists():

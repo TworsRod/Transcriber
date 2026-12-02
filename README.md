@@ -134,3 +134,5 @@ Inside `TranscribeNotes`: one folder per session (named by date and module) hold
 - *"Ollama isn't running":* open the Ollama app and try again.
 - *Choppy or delayed text:* use a smaller accuracy/speed option and close other heavy apps.
 - Only record lectures and meetings where recording is allowed; check your school's policy and tell people on calls.
+
+**Run the tests (for developers):** `python -m pip install -r requirements-extras.txt pytest` once, then `python -m pytest -q tests`. They need no microphone, speech model or Ollama.

@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.26.2",
+    "items": [
+      "Security tidy-up, nothing changes in how the app looks or works. The speaker-label downloads are now checked against a fingerprint, so a swapped or damaged file is refused. The app's one-time key file is now readable only by your own account. A note address that tries to climb out of the notes folder is refused. Behind the scenes there are also new automatic safety tests."
+    ]
+  },
+  {
     "v": "2.26.1",
     "items": [
       "Fixed: pasting a YouTube link on a computer that hadn't downloaded the YouTube add-on only showed an error and never offered the Install button. It now asks to download the small add-on (about 3 MB), installs it, and carries on with your link. The same fix applies to Speaker labels."

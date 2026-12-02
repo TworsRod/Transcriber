@@ -10,8 +10,8 @@ import json
 import os
 import shutil
 import subprocess
-import threading
 import sys
+import threading
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -77,6 +77,10 @@ def main():
     httpd, state = web.make_server()
     port = httpd.server_address[1]
     RUNNING.write_text(json.dumps({"port": port, "token": state.token}))
+    try:
+        RUNNING.chmod(0o600)  # on a shared computer, other accounts must not be able to read the app's key
+    except OSError:
+        pass
     url = f"http://127.0.0.1:{port}/?t={state.token}"
     icon = None
     if state.settings.get("tray", True):

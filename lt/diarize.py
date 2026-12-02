@@ -1,6 +1,7 @@
 """Speaker labels ('who said what'), free and offline. Uses sherpa-onnx with small open models
 that download once from GitHub (no account or token needed). Runs on the saved audio after the
 session, so press it after you stop recording or import a file."""
+import hashlib
 import tarfile
 import urllib.request
 import wave
@@ -15,14 +16,18 @@ SEG_URL = f"{BASE}/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation
 # 3D-Speaker ERes2Net: told apart 2 and 3 real/spliced voices correctly where the old WeSpeaker ResNet34 merged everyone into one
 EMB_NAME = "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
 EMB_URL = f"{BASE}/speaker-recongition-models/{EMB_NAME}"
+# SHA-256 of the files above, so a swapped or damaged download is refused instead of loaded.
+SEG_SHA256 = "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488"
+EMB_SHA256 = "c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee"
 THRESHOLD = 0.65  # cluster cut-off. 0.5 to 0.7 gave the right speaker counts on the test clips; the old 0.6 with the old model gave one speaker
 MODEL_DIR = config.DATA_DIR / "models"
 
 
-def _download(url, dest, progress, label="speaker model"):
+def _download(url, dest, progress, label="speaker model", sha256=None):
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
+    digest = hashlib.sha256()
     req = urllib.request.Request(url, headers={"User-Agent": "LiveTranscriber"})
     with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
@@ -32,10 +37,25 @@ def _download(url, dest, progress, label="speaker model"):
             if not block:
                 break
             f.write(block)
+            digest.update(block)
             done += len(block)
             if total:
                 progress(f"Downloading {label}... {int(100 * done / total)}%")
+    if sha256 and digest.hexdigest() != sha256:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"The {label} download didn't match what was expected, so it was not used. Try again later.")
     tmp.replace(dest)
+
+
+def _safe_extract(archive, dest):
+    """Unpack a tar file, refusing any entry that would land outside dest (older Pythons have no built-in filter)."""
+    root = Path(dest).resolve()
+    with tarfile.open(archive, "r:bz2") as t:
+        for m in t.getmembers():
+            target = (root / m.name).resolve()
+            if not (m.isfile() or m.isdir()) or (target != root and root not in target.parents):
+                raise RuntimeError("The speaker model archive contained an unsafe file, so it was not used.")
+        t.extractall(dest, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(dest)
 
 
 def ensure_models(progress=lambda m: None, model_dir=None):
@@ -44,12 +64,11 @@ def ensure_models(progress=lambda m: None, model_dir=None):
     emb = d / EMB_NAME
     if not seg.exists():
         arc = d / "segmentation.tar.bz2"
-        _download(SEG_URL, arc, progress)
-        with tarfile.open(arc, "r:bz2") as t:
-            t.extractall(d, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(d)
+        _download(SEG_URL, arc, progress, sha256=SEG_SHA256)
+        _safe_extract(arc, d)
         arc.unlink(missing_ok=True)
     if not emb.exists():
-        _download(EMB_URL, emb, progress)
+        _download(EMB_URL, emb, progress, sha256=EMB_SHA256)
     return str(seg), str(emb)
 
 
