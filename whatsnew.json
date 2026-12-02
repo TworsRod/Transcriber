@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.36.0",
+    "items": [
+      "Safer voice-separation download. The extra model for separating overlapping voices is now fetched from one fixed, checked copy, and the app confirms its fingerprint before using it. If the file doesn't match, it is thrown away. Nothing changes in how you use it."
+    ]
+  },
+  {
     "v": "2.35.0",
     "items": [
       "Easier replaying. The audio bar under a note now has a Back 10 seconds button for when you missed something, and 1x, 1.5x and 2x speed buttons for going through a lecture faster. The app remembers the speed you picked."

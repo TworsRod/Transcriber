@@ -16,7 +16,10 @@ import numpy as np
 from . import config, diarize
 
 MODEL_NAME = "convtasnet_sepnoisy_16k.onnx"
-MODEL_URL = f"https://huggingface.co/iamdgarcia/ConvTasNet_Libri2Mix_sepnoisy_16k-onnx/resolve/main/{MODEL_NAME}"
+# Pinned to one exact upload (not "main", which the author could change) and checked against its SHA-256 after download.
+MODEL_COMMIT = "87949f4de8062f0190a53c9ad2d6a6d2f18f817a"
+MODEL_URL = f"https://huggingface.co/iamdgarcia/ConvTasNet_Libri2Mix_sepnoisy_16k-onnx/resolve/{MODEL_COMMIT}/{MODEL_NAME}"
+MODEL_SHA256 = "3fa85c7bb2537ced4bb7acb2ea91255c7d6b222fd3d0fae5088e8a3999a963fd"  # as shown on the model's Hugging Face page
 MIN_MODEL_BYTES = 5_000_000  # a real download is about 20 MB; anything tiny is an error page
 MIN_OVERLAP = 0.6   # seconds of real overlap worth a clip
 PAD = 0.3           # context kept on each side of an overlap
@@ -51,7 +54,7 @@ def ensure_model(progress=lambda m: None):
     p = model_path()
     if p.exists() and p.stat().st_size > MIN_MODEL_BYTES:
         return str(p)
-    diarize._download(MODEL_URL, p, progress, "the voice-separating model")
+    diarize._download(MODEL_URL, p, progress, "the voice-separating model", sha256=MODEL_SHA256)
     if p.stat().st_size < MIN_MODEL_BYTES:
         p.unlink(missing_ok=True)
         raise RuntimeError("The voice-separating model didn't download properly. Check your internet and try again.")

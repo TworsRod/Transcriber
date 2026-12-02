@@ -133,3 +133,31 @@ def test_static_files_cannot_climb_out_of_the_web_folder(server):
     port, _, _ = server
     for p in ("/../app.py", "/..%2fapp.py", "/%2e%2e/app.py", "/..%5capp.py"):
         assert _get(port, p) in (404, 401)
+
+
+def test_voice_model_download_is_pinned_and_hash_checked(tmp_path):
+    import hashlib, http.server, threading
+    from lt import diarize, separate
+    assert separate.MODEL_COMMIT in separate.MODEL_URL and "/main/" not in separate.MODEL_URL
+    assert len(separate.MODEL_SHA256) == 64
+    data = b"x" * 1000
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+        def log_message(self, *a): pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/m.onnx"
+    try:
+        dest = tmp_path / "m.onnx"
+        try:
+            diarize._download(url, dest, lambda m: None, "the voice-separating model", sha256="0" * 64)
+            assert False, "a file with the wrong fingerprint must be refused"
+        except RuntimeError:
+            pass
+        assert not dest.exists() and not list(tmp_path.glob("*.part"))
+        diarize._download(url, dest, lambda m: None, "the voice-separating model", sha256=hashlib.sha256(data).hexdigest())
+        assert dest.read_bytes() == data
+    finally:
+        srv.shutdown()
