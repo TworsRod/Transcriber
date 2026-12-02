@@ -1,0 +1,85 @@
+"""Fast speech engine for Apple Silicon Macs (MLX Whisper: same Whisper models, run on the Mac's own chip).
+Everything here is optional: if anything goes wrong, load() returns None and the app carries on with the normal engine.
+Nothing is sent anywhere; the model is downloaded once from Hugging Face, like the other speech models."""
+import platform
+import sys
+
+import numpy as np
+
+# The same Whisper models as the normal engine, converted for MLX (same accuracy).
+REPOS = {
+    "tiny": "mlx-community/whisper-tiny-mlx", "base": "mlx-community/whisper-base-mlx",
+    "small": "mlx-community/whisper-small-mlx", "medium": "mlx-community/whisper-medium-mlx",
+    "turbo": "mlx-community/whisper-large-v3-turbo", "distil-large-v3": "mlx-community/distil-whisper-large-v3",
+}
+_failed = set()  # models that already failed this time the app was open: don't retry on every recording
+
+
+def apple_silicon():
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
+def enabled():
+    from . import config
+    return apple_silicon() and config.load_settings().get("fast_mac", "auto") == "auto"
+
+
+def repo_folder(name):
+    return "models--" + REPOS[name].replace("/", "--")
+
+
+class Seg:
+    def __init__(self, d):
+        self.start, self.end, self.text = float(d["start"]), float(d["end"]), d["text"]
+
+
+class Model:
+    """Looks like the normal engine's model: transcribe(audio, ...) -> (segments, info)."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def transcribe(self, audio, language=None, task="transcribe", initial_prompt=None,
+                   condition_on_previous_text=True, temperature=None, **_unused):
+        # _unused: beam_size, vad_filter, without_timestamps. MLX has no beam search, and the app already cuts the audio at pauses.
+        import mlx_whisper
+        kw = {} if temperature is None else {"temperature": temperature}
+        r = mlx_whisper.transcribe(np.asarray(audio, dtype=np.float32), path_or_hf_repo=self.path, language=language,
+                                   task=task, initial_prompt=initial_prompt or None, verbose=None,
+                                   condition_on_previous_text=condition_on_previous_text, **kw)
+        return iter([Seg(s) for s in r["segments"]]), None
+
+
+def _fetch(name, mb, find_local_only=False):
+    from huggingface_hub import snapshot_download
+    from pathlib import Path
+    from . import downloads
+    repo = REPOS[name]
+    try:
+        return snapshot_download(repo, local_files_only=True)  # already on this computer: no internet at all
+    except Exception:
+        if find_local_only:
+            raise
+    size = f"{mb / 1024:.1f} GB" if mb >= 1000 else f"{mb} MB"
+    hub = Path.home() / ".cache" / "huggingface" / "hub"
+    with downloads.watch_folders(f"the fast speech model ({name})", size, mb * 2 ** 20, lambda: [hub / repo_folder(name)],
+                                 failed_text="Couldn't download the fast speech model. Check your internet and try again."):
+        return snapshot_download(repo)
+
+
+def load(name, mb, progress=lambda m: None):
+    """A ready fast model, or None (not an Apple Silicon Mac, turned off, or it failed: the normal engine is used instead)."""
+    if name not in REPOS or name in _failed or not enabled():
+        return None
+    try:
+        from . import extras
+        if not extras.have("fastmac"):
+            progress("Setting up the fast speech engine for your Mac (one-time download)...")
+            extras.install("fastmac", progress)
+        model = Model(_fetch(name, mb))
+        model.transcribe(np.zeros(16000, dtype=np.float32), language="en")  # loads it now, so a problem shows up here and not mid-lecture
+        return model
+    except Exception as e:
+        _failed.add(name)
+        progress(f"The fast Mac speech engine couldn't start, so the standard one is used instead. ({str(e)[:120]})")
+        return None

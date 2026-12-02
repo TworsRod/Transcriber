@@ -16,6 +16,7 @@ FEATURES = {
     "separate": ("Separating overlapping voices", ["onnxruntime", "sherpa_onnx"], ["onnxruntime", "sherpa-onnx"], "70 MB"),
     "youtube": ("YouTube links", ["yt_dlp"], ["yt-dlp"], "3 MB"),
     "phone": ("Using your phone as a microphone", ["segno", "cryptography"], ["segno", "cryptography"], "6 MB"),
+    "fastmac": ("Faster speech engine for Apple Silicon Macs", ["mlx_whisper"], ["mlx-whisper"], "250 MB"),
     "tray": ("The corner icon", ["pystray", "PIL"], ["pystray", "pillow"], "5 MB"),
     "slides": ("Slide capture", _SLIDE_MODS, _SLIDE_REQS, "10 MB"),
 }

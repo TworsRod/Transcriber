@@ -49,6 +49,7 @@ DEFAULT_SETTINGS = {
     "ui_theme": "auto",
     "check_updates": True,
     "use_gpu": "auto",
+    "fast_mac": "auto",
     "auto_chapters": True,
     "slide_notes": True,
     "capture_slides": False,
@@ -58,7 +59,7 @@ DEFAULT_SETTINGS = {
 
 
 # Things that belong to one computer (its devices, graphics card, installed models, folders, screen). Everything else is shared.
-DEVICE_KEYS = {"whisper_model", "notes_model", "use_gpu", "bench_model", "gpu_libs_installed", "backup_dir", "use_computer", "use_mic",
+DEVICE_KEYS = {"whisper_model", "notes_model", "use_gpu", "fast_mac", "bench_model", "gpu_libs_installed", "backup_dir", "use_computer", "use_mic",
                "tray", "battery_saver", "capture_slides", "reduce_noise", "live_typing", "live_speakers", "auto_separate", "ui_text", "ui_contrast",
                "ui_theme", "onboarded", "seen_version", "selfcheck_at"}
 _machine = []

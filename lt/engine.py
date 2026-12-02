@@ -62,8 +62,14 @@ def load_model(name, progress=lambda m: None):
             return _model_cache["model"]
         progress(f"Getting the speech model ready ({name})... the first time it downloads.")
         os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-        from faster_whisper import WhisperModel
         _model_cache["model"] = None  # free the old one before loading the new one
+        from . import macfast
+        fast = macfast.load(name, MODEL_MB.get(name, 500), progress)  # Apple Silicon Mac: the quick engine; anything else: None
+        if fast:
+            _model_cache.update(model=fast, name=name, device="mac-fast")
+            progress("Using the fast speech engine for Apple Silicon Macs.")
+            return fast
+        from faster_whisper import WhisperModel
         opts = dict(device="cpu", compute_type="int8", cpu_threads=min(8, os.cpu_count() or 4))
         _model_cache["device"] = "cpu"
         from . import config as _cfg, gpu
@@ -126,6 +132,9 @@ def _download_model(name, opts):
 def model_downloaded(name):
     """True if the speech model is already on this computer (so warming it up won't start a big download)."""
     name = resolve_model(name)
+    from . import macfast
+    if macfast.enabled() and name in macfast.REPOS and (Path.home() / ".cache" / "huggingface" / "hub" / macfast.repo_folder(name)).exists():
+        return True
     return any(r.exists() for r in _model_roots(name))
 
 

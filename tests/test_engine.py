@@ -213,3 +213,41 @@ def test_turbo_is_selectable_and_labelled():
     assert "turbo" in engine.WHISPER_MODELS
     assert "accents" in engine.MODEL_LABELS["turbo"]
     assert set(engine.MODEL_LABELS) == set(engine.WHISPER_MODELS)
+
+
+def test_fast_mac_engine_is_used_on_apple_silicon_and_falls_back(tmp_path, monkeypatch):
+    """Apple Silicon picks the fast engine (mocked here); Intel/Windows, 'off', or any failure keep the standard one."""
+    import sys, types
+    import importlib
+    from lt import config, extras, macfast
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    eng = importlib.reload(engine)  # other tests swap load_model for a fake; this one needs the real one
+    calls = []
+    fake_mlx = types.SimpleNamespace(transcribe=lambda audio, **kw: (calls.append(kw), {"segments": [{"start": 0, "end": 1.5, "text": " hello there"}]})[1])
+    monkeypatch.setitem(sys.modules, "mlx_whisper", fake_mlx)
+    monkeypatch.setattr(macfast, "apple_silicon", lambda: True)
+    monkeypatch.setattr(extras, "have", lambda f: True)
+    monkeypatch.setattr(macfast, "_fetch", lambda name, mb: "/fake/path")
+    macfast._failed.clear()
+    msgs = []
+    m = eng.load_model("turbo", msgs.append)
+    assert isinstance(m, macfast.Model) and eng.current_device() == "mac-fast" and "Apple Silicon" in msgs[-1]
+    segs, _ = m.transcribe(np.zeros(16000, dtype=np.float32), language="vi", task="transcribe", vad_filter=True, beam_size=5,
+                           initial_prompt="IFRS", condition_on_previous_text=False, without_timestamps=True, temperature=0.0)
+    seg = list(segs)[0]
+    assert (seg.text.strip(), seg.start, seg.end) == ("hello there", 0.0, 1.5)
+    assert calls[-1]["path_or_hf_repo"] == "/fake/path" and calls[-1]["language"] == "vi" and calls[-1]["temperature"] == 0.0
+    # switched off in Settings: the standard engine is used (no mlx call made)
+    s = config.load_settings(); s["fast_mac"] = "off"; config.save_settings(s)
+    assert macfast.load("turbo", 1620) is None
+    s["fast_mac"] = "auto"; config.save_settings(s)
+    # not an Apple Silicon Mac
+    monkeypatch.setattr(macfast, "apple_silicon", lambda: False)
+    assert macfast.load("turbo", 1620) is None
+    # failure while starting: plain message, standard engine, and no retry this time round
+    monkeypatch.setattr(macfast, "apple_silicon", lambda: True)
+    monkeypatch.setattr(macfast, "_fetch", lambda name, mb: (_ for _ in ()).throw(OSError("no internet")))
+    out = []
+    assert macfast.load("turbo", 1620, out.append) is None
+    assert "standard one is used" in out[0] and "turbo" in macfast._failed
+    macfast._failed.clear()

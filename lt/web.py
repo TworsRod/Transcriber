@@ -192,6 +192,9 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body_json()
             allowed = set(config.DEFAULT_SETTINGS) | {"auto_notes"}
             a.settings.update({k: v for k, v in body.items() if k in allowed})
+            if "fast_mac" in body:
+                from . import engine
+                engine.reset_model()  # the next recording loads the engine that was just chosen
             a.save_settings()
             return self._json({"settings": a.settings})
         if parts == ["settings", "save"] and m == "POST":
@@ -442,13 +445,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _state(self):
         a = self.app
-        from . import engine as eng
+        from . import engine as eng, macfast
         s = dict(a.settings)
         recovered, a.recovered = a.recovered, []   # tell the window once
         return {
             "version": config.app_version(), "running_version": config.STARTED_VERSION, "settings": s,
             "whats_new": whats_new(s, config.STARTED_VERSION),
-            "auto_model": eng.auto_model(), "models": eng.WHISPER_MODELS, "model_labels": eng.MODEL_LABELS,
+            "auto_model": eng.auto_model(), "fast_mac_here": macfast.apple_silicon(), "models": eng.WHISPER_MODELS, "model_labels": eng.MODEL_LABELS,
             "languages": list(eng.LANGUAGES), "translate_languages": llm.LANGUAGES,
             "recording": a.rec.folder.name if a.rec else None, "starting": a.starting,
             "started": a.rec_started if a.rec else None, "paused": a.paused, "elapsed": a.rec_elapsed() if a.rec else 0,

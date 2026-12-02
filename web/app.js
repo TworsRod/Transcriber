@@ -913,6 +913,7 @@ function settingsView() {
   <section class="section" data-level="adv"><h2>Speed and fixes</h2>
     <div class="field"><label for="use_gpu">Graphics card</label>${sel("use_gpu", [["auto", "Use my NVIDIA card if it works"], ["off", "Always use the processor"]], s.use_gpu || "auto")}<span class="hint" id="gpu-sum"></span>
       <div class="row"><button class="btn" id="gpu-install" type="button" hidden>Install GPU support (about 1 GB)</button><button class="btn" id="gpu-remove" type="button" hidden>Remove GPU support</button></div></div>
+    ${st.fast_mac_here ? `<div class="field"><label for="fast_mac">Mac speech engine</label>${sel("fast_mac", [["auto", "Use the fast Apple Silicon engine"], ["off", "Always use the standard engine"]], s.fast_mac || "auto")}<span class="hint">Same speech models and accuracy, but much quicker on a Mac with an Apple chip (M1 or newer). The first recording downloads a small extra part. If it can't start, the standard engine is used automatically.</span></div>` : ""}
     <div class="row"><button class="btn" id="bench" type="button">Run benchmark</button><span class="hint">Times the speech model with generated noise. It never uses your recordings or notes.</span></div>
     <textarea class="input" id="share-out" rows="6" readonly hidden aria-label="Result to share"></textarea>
     <div class="row"><button class="btn" id="copy-out" type="button" hidden>Copy result</button></div>
@@ -983,6 +984,7 @@ function settingsView() {
   const shown = (text) => { const o = $("#share-out"); o.value = text; o.hidden = false; $("#copy-out").hidden = false; };
   const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast("Copied. Paste it into a message.", "info", 3000); } catch { toast("Couldn't copy. Select the text and copy it yourself.", "error"); } };
   save("use_gpu", (el) => el.value);
+  if ($("#fast_mac")) save("fast_mac", (el) => el.value);
   $("#bench").onclick = () => { $("#bench").disabled = true; api("/api/benchmark", { body: {} }).catch((e) => { fail(e); $("#bench").disabled = false; }); };
   S.onBenchmark = (text) => { $("#bench").disabled = false; shown(text); };
   $("#copy-out").onclick = () => copy($("#share-out").value);

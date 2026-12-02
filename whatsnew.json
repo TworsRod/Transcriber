@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.29.0",
+    "items": [
+      "Much faster live typing on a Mac with an Apple chip (M1 or newer). The app now uses a quicker speech engine made for those Macs. It runs the very same Whisper models, so accuracy is unchanged: turbo is just as accurate, only quicker. The first recording downloads a small extra part, with the usual download pop-up, and after that it is automatic. On an older Intel Mac, on Windows, or if anything goes wrong, the app quietly keeps using the standard engine. You can switch it off in Settings under Accuracy and speed > Mac speech engine."
+    ]
+  },
+  {
     "v": "2.28.0",
     "items": [
       "Every download now shows a pop-up in the corner of the window, on any page. It says what is downloading, about how big it is, and how far along it is, then tells you when it is ready. If something fails it says why in plain words and stays until you press Dismiss. This now covers the speech models (including the 1.6 GB turbo model the first time you record, which used to look like the app had frozen), the speaker-label and voice-separating models, the YouTube, phone-microphone, slide and other add-ons, graphics-card support, the AI notes model, repairs, and app updates."
