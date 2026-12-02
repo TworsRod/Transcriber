@@ -260,7 +260,7 @@ class AppState:
             sources[label] = mics[label]
         if not sources:
             if use_computer and not computer:
-                raise ApiError("No computer audio found. On a Mac, install BlackHole first (see Settings > Help).")
+                raise ApiError("No computer audio found. On a Mac, install BlackHole first (see Settings > Updates & help).")
             raise ApiError("No microphone found. Check that one is plugged in and allowed.")
         s = self.settings
         if not only:

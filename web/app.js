@@ -296,26 +296,28 @@ function homeView() {
   const rec = !!S.recordingId;
   view.innerHTML = `<div class="page"><section class="hero">
     <h1>Record a lecture or meeting.</h1>
-    <p>It types out what it hears and writes your notes when you stop. Everything stays on this computer.</p>
+    <p>It types as it listens and writes your notes when you stop. Everything stays on this computer.</p>
     ${rec ? `<a class="btn btn-primary" href="#/n/${encodeURIComponent(S.recordingId)}">Go to the recording</a>` : `
     <button class="rec-big" id="go" type="button"><span class="disc"></span><span id="go-label">Start recording</span></button>
     <p class="source-line" id="src-line"></p>
     <div class="source-panel" id="src-panel" hidden>
       <label class="check"><input type="checkbox" id="use-mic"><span>Microphone<small>For lectures and seminars in the room.</small></span></label>
       <label class="check"><input type="checkbox" id="use-comp"><span>Computer audio<small>For Zoom, Teams and videos. <span id="comp-note"></span></small></span></label>
-      <label class="check"><input type="checkbox" id="use-slides"><span>Capture the lesson's slides<small>Finds the Zoom or Teams window by itself and saves a picture whenever the slide changes. Only that one window, never your screen or anything else you have open. It pauses if the window is hidden.</small></span></label>
+      <label class="check"><input type="checkbox" id="use-slides"><span>Capture the lesson's slides<small>Saves a picture of the Zoom or Teams window when the slide changes. Only that window, never your screen.</small></span></label>
       <div class="field"><label for="tpl">Note style</label><select id="tpl">${Object.entries(st.templates || {}).map(([k, v]) => `<option value="${k}" ${k === (s.template || "lecture") ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
       <div class="field"><label for="module">Module (optional)</label><input id="module" type="text" list="modules-list" placeholder="e.g. ACC201" autocomplete="off"><datalist id="modules-list">${(st.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
-      <span class="hint">Filing it under a module lets the app use that module's slides to spell things right.</span></div>
+      <span class="hint">Lets the app use that module's slides to spell things right.</span></div>
     </div>`}
     <div id="whatsnew"></div><div id="onboard"></div>
-    <p class="hint" style="margin-top:14px">Only record where it's allowed, and tell people on calls. The red dot and the window title show whenever it's listening.</p>
+    <p class="hint" style="margin-top:14px">Only record where it's allowed, and tell people on calls.</p>
+    <details class="other-ways" id="other-ways"><summary>Other ways to add a recording</summary>
     <p class="add-file">Already have a recording? <label class="btn-text" style="cursor:pointer">Add a recording<input type="file" id="f-audio" hidden accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mov,.mkv,.webm"></label>
       or <label class="btn-text" style="cursor:pointer">add a transcript<input type="file" id="f-text" hidden accept=".txt,.md,.docx,.pdf"></label></p>
     <p class="add-file">Want to use your phone as the microphone? <button class="btn-text" id="phone-open" type="button">Use my phone as a mic</button></p>
     <div id="phone-panel" aria-live="polite"></div>
     <form class="yt-form" id="yt-form"><label for="yt-url">Or paste a YouTube lecture link</label><div class="yt-row"><input id="yt-url" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"><button class="btn" id="yt-go" type="submit">Get transcript</button></div>
-      <span class="hint">Only the audio is downloaded, from YouTube. It's transcribed on this computer.</span></form>
+      <span class="hint">Only the audio is downloaded. It's transcribed on this computer.</span></form>
+    </details>
   </section></div>`;
   if (rec) return;
   const mic = $("#use-mic"), comp = $("#use-comp"), mod = $("#module");
@@ -328,7 +330,7 @@ function homeView() {
   };
   [mic, comp, mod].forEach((el) => el.addEventListener("input", line)); line();
   api("/api/devices").then((d) => {
-    if (!d.computer.length) { $("#comp-note").textContent = S.state.platform === "darwin" ? "Needs BlackHole on a Mac. After installing it, quit and reopen this app. See Settings, Help." : "None found."; if (!d.computer.length) { comp.checked = false; comp.disabled = true; line(); } }
+    if (!d.computer.length) { $("#comp-note").textContent = S.state.platform === "darwin" ? "Needs BlackHole on a Mac. After installing it, quit and reopen this app. See Settings, Updates & help." : "None found."; if (!d.computer.length) { comp.checked = false; comp.disabled = true; line(); } }
     if (!d.mics.length) { mic.disabled = true; mic.checked = false; if (d.computer.length) comp.checked = true; line(); }
   }).catch(fail);
   $("#go").onclick = async () => {
@@ -377,7 +379,7 @@ async function onboarding() {
   let h; try { h = await api("/api/health"); } catch (e) { return; }
   const rows = [
     [h.mics > 0, "Microphone", h.mics > 0 ? "Found." : "None found. Plug one in or allow microphone access."],
-    [h.ai === "ok", "Notes AI", h.ai === "ok" ? `Ready (${h.model}).` : h.ai === "down" ? "Ollama isn't running. Install it from ollama.com, open it, then come back. Recordings still work without it." : `Ollama is running, but ${h.model} isn't downloaded. Pick one in Settings > Notes.`],
+    [h.ai === "ok", "Notes AI", h.ai === "ok" ? `Ready (${h.model}).` : h.ai === "down" ? "Ollama isn't running. Install it from ollama.com, open it, then come back. Recordings still work without it." : `Ollama is running, but ${h.model} isn't downloaded. Pick one in Settings > Notes & AI.`],
     [true, "Speech model", "Downloads by itself the first time you record, so the first start takes a few minutes."],
   ];
   el.innerHTML = `<section class="onboard" aria-label="Getting ready"><h2>Getting ready</h2><ul>${rows.map(([ok, n, t]) => `<li><strong>${n}:</strong> ${ok ? "OK" : "Needs attention"}. ${esc(t)}</li>`).join("")}</ul>
@@ -558,15 +560,13 @@ function menuHtml() {
     <button role="menuitem" id="ics" type="button">Deadlines to calendar (.ics)</button>
     <hr><button role="menuitem" id="copy" type="button">Copy notes</button>
     <hr><label class="check" style="padding:6px 10px"><input type="checkbox" id="inc" ${N.noTranscript ? "" : "checked"}><span>Include the transcript</span></label></div>`;
+  const item = (p, label) => `<button role="menuitem" data-p="${p}" type="button">${label}</button>`;
+  const grp = (title, items) => { const h = items.filter(Boolean).join(""); return h ? `<div class="menu-h" aria-hidden="true">${title}</div>${h}` : ""; };
+  const text = d.segments.length > 0;
   return `<div class="menu" role="menu" id="menu">
-    <button role="menuitem" data-p="translate" type="button">Translate</button>
-    ${d.segments.length ? `<button role="menuitem" data-p="study" type="button">Flashcards and questions</button>` : ""}
-    ${d.segments.length ? `<button role="menuitem" data-p="recipe" type="button">Run a saved prompt</button>` : ""}
-    ${d.segments.length ? `<button role="menuitem" data-p="factcheck" type="button">Check against slides</button>` : ""}
-    ${d.has_audio ? `<button role="menuitem" data-p="polish" type="button">Improve transcript</button>` : ""}
-    ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
-    ${d.has_audio ? `<button role="menuitem" data-p="separate" type="button">Separate overlapping voices</button>` : ""}
-    ${d.notes.trim() ? `<button role="menuitem" data-p="history" type="button">Notes history</button>` : ""}
+    ${grp("Study", [text && item("study", "Flashcards and questions"), text && item("recipe", "Run a saved prompt"), text && item("factcheck", "Check against slides")])}
+    ${grp("Transcript", [item("translate", "Translate"), d.has_audio && item("polish", "Improve transcript"), d.has_audio && item("speakers", "Label speakers"), d.has_audio && item("separate", "Separate overlapping voices")])}
+    ${grp("Notes", [d.notes.trim() && item("history", "Notes history")])}
     <hr>${d.has_audio ? `<button role="menuitem" data-p="delaudio" type="button">Delete audio, keep text</button>` : ""}<button role="menuitem" class="danger" data-p="delete" type="button">Delete note</button></div>`;
 }
 function bindMenu() {
@@ -640,8 +640,8 @@ function paintPanel() {
       try { rec = (await api("/api/prompts")).recipes; res = (await api(`/api/results?note=${encodeURIComponent(N.id)}`)).results; } catch (e) { return fail(e); }
       const box = $("#rc-body"); if (!box) return;
       box.innerHTML = rec.length ? `<div class="row"><div class="field"><label for="rc">Saved prompt</label>${recipeSelect("rc", rec)}</div><button class="btn btn-primary" id="do" type="button">Run on this note</button><button class="btn-text quiet" id="no" type="button">Close</button></div>
-        <span class="hint">Runs on the notes, or on the transcript if there are no notes yet. Needs the AI helper (Ollama) running. Write or change prompts under Settings, Saved prompts.</span>${resultsHtml(res)}`
-        : `<p class="hint">You have no saved prompts yet. Add one under <a href="#/settings">Settings</a>, Saved prompts.</p><button class="btn-text quiet" id="no" type="button">Close</button>`;
+        <span class="hint">Runs on the notes, or on the transcript if there are no notes yet. Needs the AI helper (Ollama) running. Write or change prompts under Settings, Study tools.</span>${resultsHtml(res)}`
+        : `<p class="hint">You have no saved prompts yet. Add one under <a href="#/settings">Settings</a>, Study tools.</p><button class="btn-text quiet" id="no" type="button">Close</button>`;
       if ($("#do")) $("#do").onclick = () => api(`/api/session/${encodeURIComponent(N.id)}/recipe`, { body: { id: $("#rc").value } }).then(() => toast("Running it now. The answer appears here when it is ready.", "info", 4000)).catch(fail);
       const no = $("#no"); if (no) no.onclick = () => { N.panel = null; paintPanel(); };
       bindResults(box, res, draw);
@@ -957,78 +957,92 @@ async function paintModules() {
 function settingsView() {
   const st = S.state, s = st.settings;
   const sel = (id, opts, val) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const more = (t) => `<details class="more"><summary>More</summary><p>${t}</p></details>`;
+  const chk = (id, on, title, hint, extra) => `<label class="check"><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span>${title}${hint ? `<small>${hint}</small>` : ""}</span></label>${extra ? more(extra) : ""}`;
+  const sections = [["recording", "Recording"], ["speed", "Accuracy & speed"], ["notes", "Notes & AI"], ["study", "Study tools"], ["offline", "Offline & downloads"], ["privacy", "Privacy & data", "adv"], ["advanced", "Advanced", "adv"], ["display", "Display"], ["about", "Updates & help"]];
   view.innerHTML = `<div class="page" id="settings-page" data-level="basic"><h1 class="page-title">Settings</h1><p class="lede">The defaults work for most people. Changes save as you make them.</p>
   <div class="seg" role="group" aria-label="How much to show"><button class="btn" id="lv-basic" type="button" aria-pressed="true">Basic</button><button class="btn" id="lv-adv" type="button" aria-pressed="false">Advanced</button></div>
-  <section class="section"><h2>Recording</h2>
+  <nav class="jump" aria-label="Jump to a settings group">${sections.map(([id, l, lv]) => `<button class="btn-text" type="button" data-jump="${id}" ${lv ? `data-level="${lv}"` : ""}>${l}</button>`).join("")}</nav>
+  <section class="section" id="sec-recording"><h2>Recording</h2>
     <div class="field"><label for="language">Language being spoken</label>${sel("language", st.languages.map((l) => [l, l]), s.language)}</div>
-    <label class="check"><input type="checkbox" id="live_typing" ${s.live_typing ? "checked" : ""}><span>Show words as they're spoken<small>Uses a bit more processing. It switches itself off if your computer can't keep up.</small></span></label>
-    <label class="check"><input type="checkbox" id="battery_mode" ${s.battery_mode ? "checked" : ""}><span>Battery mode (smaller speech model when unplugged)<small>Off unless you turn it on. When your laptop is unplugged it switches to the smaller "small" speech model, which uses less battery but is less accurate with accents, then switches back when you plug in. The small model must be downloaded first (see Ready for offline? below).</small></span></label>
-    <label class="check"><input type="checkbox" id="live_translate" ${s.live_translate ? "checked" : ""}><span>Translate other languages into English as I go<small>For lectures that switch language, such as into Vietnamese. English stays as it is. Each stretch the app hears in another language is translated, and the line shows a small mark with the original words when you hover over it. Needs a second, smaller speech model (turbo can't translate), which uses about 0.5 GB more memory and makes those stretches appear a little later. Translations by a small model are rough, so treat them as a guide.</small></span></label>
-    <div data-level="adv"><div class="field"><label for="translate_model">Translator quality</label>${sel("translate_model", [["small", "small (faster, rougher)"], ["medium", "medium (better, about 1.5 GB more memory, slower)"]], s.translate_model || "small")}<span class="hint">Only used when "Translate other languages" is on. On a Mac with 8 GB, small is the safe choice.</span></div></div>
-    <label class="check"><input type="checkbox" id="translate_to_en" ${s.translate_to_en ? "checked" : ""}><span>Translate speech into English<small>For lectures in another language. Set the language above to what's being spoken.</small></span></label>
-    <div class="field"><label for="accent">Accent</label>${sel("accent", [["", "Standard"], ["singapore", "Singapore English (Singlish)"]], s.accent || "")}<span class="hint">Helps with lah, lor, HDB, MRT and other local words.</span></div>
-    <div data-level="adv"><label class="check"><input type="checkbox" id="live_speakers" ${s.live_speakers ? "checked" : ""}><span>Show speaker labels while recording<small>Labels each voice as Speaker 1, 2 and so on, and you can click one to rename it. Needs a small download. Uses a little more processing and switches itself off if your computer can't keep up. Stop then does a fuller pass, keeping your names.</small></span></label>
-    <label class="check"><input type="checkbox" id="auto_separate" ${s.auto_separate ? "checked" : ""}><span>Separate overlapping voices after recording<small>When people talk over each other, it pulls the voices apart after you stop and adds the words it recovers. It helps with overlaps but isn't perfect, and it won't slow live typing because it only starts after recording. Needs a download of about 90 MB and takes a minute or two per meeting. Notes may be written before it finishes, so you can make them again afterwards.</small></span></label>
-    <label class="check"><input type="checkbox" id="reduce_noise" ${s.reduce_noise ? "checked" : ""}><span>Reduce background noise<small>Turns down steady hum and fans before listening. Try it in noisy rooms. Uses a little more processing.</small></span></label></div>
-    <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to this.</span></div>
+    <div class="field"><label for="accent">Accent</label>${sel("accent", [["", "Standard"], ["singapore", "Singapore English (Singlish)"]], s.accent || "")}<span class="hint">Helps with lah, lor, HDB and MRT.</span></div>
+    ${chk("live_typing", s.live_typing, "Show words as they're spoken", "Turns itself off if your computer can't keep up.")}
+    <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to it.</span></div>
+    <h3>Other languages</h3>
+    ${chk("live_translate", s.live_translate, "Translate other languages into English as I go", "English stays as it is. Translations are rough, so treat them as a guide.", "When a lecture switches language, such as into Vietnamese, that stretch is translated and marked with a small globe. Hover over it to see the original words. It needs a second speech model (turbo can't translate), which uses about 0.5 GB more memory and makes those lines appear a little later.")}
+    <div data-level="adv"><div class="field"><label for="translate_model">Translator quality</label>${sel("translate_model", [["small", "Small (faster, rougher)"], ["medium", "Medium (better, 1.5 GB more memory)"]], s.translate_model || "small")}<span class="hint">Only used by the setting above. Small is the safe choice on 8 GB.</span></div></div>
+    ${chk("translate_to_en", s.translate_to_en, "Translate speech into English", "For lectures in another language. Set the language above to match.")}
+    <div data-level="adv"><h3>Voices and noise</h3>
+    ${chk("live_speakers", s.live_speakers, "Show speaker labels while recording", "Labels each voice Speaker 1, 2 and so on. Needs a small download.", "Click a label to rename it. It switches itself off if your computer can't keep up. When you stop, a fuller pass runs and keeps your names.")}
+    ${chk("auto_separate", s.auto_separate, "Separate overlapping voices after recording", "Pulls apart people talking over each other once you stop.", "Needs a download of about 90 MB and takes a minute or two per meeting. Notes may be written before it finishes, so make them again afterwards.")}
+    ${chk("reduce_noise", s.reduce_noise, "Reduce background noise", "Turns down hum and fans. Good for noisy rooms.")}</div>
   </section>
-  <section class="section"><h2>Save and move settings</h2>
-    <div class="row"><button class="btn" id="save-settings" type="button">Save settings</button><button class="btn" id="export-settings" type="button">Export settings</button><button class="btn" id="import-settings" type="button">Import settings</button><input type="file" id="import-file" accept=".json,application/json" hidden><span class="hint">Settings save as you change them. Things tied to this computer (microphone, speech model, graphics card, folders, display) are kept separately for each computer, so the same data folder can be used on a PC and a Mac. Export is for moving your choices to another computer.</span></div>
-  </section>
-  <section class="section"><h2>Display</h2>
-    <div class="field"><label for="ui_text">Text size</label>${sel("ui_text", [["normal", "Normal"], ["large", "Large"], ["xlarge", "Extra large"]], s.ui_text || "normal")}</div>
-    <div class="field"><label for="ui_theme">Colours</label>${sel("ui_theme", [["auto", "Match my computer"], ["light", "Light"], ["dark", "Dark"]], s.ui_theme || "auto")}</div>
-    <label class="check"><input type="checkbox" id="ui_contrast" ${s.ui_contrast ? "checked" : ""}><span>High contrast<small>Darker text and stronger outlines.</small></span></label>
-  </section>
-  <section class="section"><h2>Notes</h2>
-    <div class="field"><label for="template">Default note style</label>${sel("template", Object.entries(st.templates), s.template)}<span class="hint">Lecture adds likely exam points. Meeting lists decisions and action items. You can change it per note.</span></div>
-    <label class="check"><input type="checkbox" id="slide_notes" ${s.slide_notes !== false ? "checked" : ""}><span>Order notes by the lecturer's slides<small>When the module has a PowerPoint or PDF, notes follow its slide order and mention slide numbers.</small></span></label>
-    <label class="check"><input type="checkbox" id="auto_chapters" ${s.auto_chapters !== false ? "checked" : ""}><span>Split long recordings into chapters<small>Needs the notes AI. Runs after the notes are written.</small></span></label>
-    <label class="check"><input type="checkbox" id="auto_notes" ${s.auto_notes !== false ? "checked" : ""}><span>Write notes when I stop recording<small>Needs the AI helper (Ollama) running.</small></span></label>
-    <div data-level="adv"><div class="field"><label for="live_notes_min">Also write notes while recording</label>${sel("live_notes_min", [[0, "Off"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [15, "Every 15 minutes"]], s.live_notes_min)}<span class="hint">Needs a fairly fast computer, because the AI runs while it's listening.</span></div></div>
-    <div data-level="adv"><div class="field"><label for="notes_model">AI model for notes</label><input id="notes_model" type="text" value="${esc(s.notes_model)}" list="ai-installed"><datalist id="ai-installed"></datalist><span class="hint" id="ai-hint">Checking your computer...</span>
-      <div class="row"><button class="btn" id="ai-pull" type="button" hidden>Download and use</button></div></div></div>
-    <div data-level="adv"><div class="field"><label for="backup_dir">Back up my notes to a folder</label><input id="backup_dir" type="text" value="${esc(s.backup_dir || "")}" placeholder="e.g. C:\\Users\\you\\OneDrive\\Backups" autocomplete="off">
-      <span class="hint" id="bk-hint">Copies new and changed notes, audio and slides after each recording. Leave empty to turn off.</span><div class="row" id="bk-sugg"></div>
-      <div class="row"><button class="btn" id="bk-now" type="button">Back up now</button></div></div></div>
-  </section>
-  <section class="section" data-level="adv"><h2>Accuracy and speed</h2>
-    <label class="check"><input type="checkbox" id="tray" ${s.tray !== false ? "checked" : ""}><span>Keep an icon in the corner of the screen<small>Start and stop recording from the Windows tray or Mac menu bar. The app keeps running when you close the window. Takes effect next time you open it.</small></span></label>
-    <label class="check"><input type="checkbox" id="battery_saver" ${s.battery_saver !== false ? "checked" : ""}><span>Go easy on the battery<small>When unplugged, live typing updates less often.</small></span></label>
+  <section class="section" id="sec-speed"><h2>Accuracy & speed</h2>
     <div class="field"><label for="whisper_model">Speech model</label>${sel("whisper_model", [["auto", `Automatic (${st.auto_model})`], ...st.models.map((m) => [m, (st.model_labels || {})[m] || m])], s.whisper_model)}
-    <span class="hint">Automatic picks one that keeps up on this computer and double-checks its speed after your first recording. For accented English (for example lectures abroad) choose turbo: it is the most accurate, but it downloads about 1.6 GB the first time and can lag on an older laptop. If the text lags, pick small or base.</span></div>
-  </section>
-  <section class="section"><h2>Ready for offline?</h2><p>Before a trip, check that everything the app uses is already on this computer, so nothing tries to download on slow hotel Wi-Fi. Run it while you're on good internet.</p>
-    <div class="row"><button class="btn" id="off-check" type="button">Check now</button><button class="btn btn-primary" id="off-fix" type="button" hidden>Download what's missing</button></div><ul class="files" id="off-out" aria-live="polite"></ul></section>
-  <section class="section" data-level="adv"><h2>Test my setup</h2><p>Checks your microphone, computer audio, the notes AI and speed. Speak while it runs.</p>
-    <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul></section>
-  <section class="section" data-level="adv"><h2>Speed and fixes</h2>
+    <span class="hint">Automatic is fine. For accented English, pick turbo.</span>${more("Automatic picks a model that keeps up on this computer and rechecks its speed after your first recording. Turbo is the most accurate but downloads about 1.6 GB the first time and can lag on an older laptop. If the text lags, pick small or base.")}</div>
+    ${chk("battery_mode", s.battery_mode, "Battery mode", "Uses the smaller speech model while unplugged.", "Less accurate with accents. It switches back when you plug in. Download the small model first, using Ready for offline? below.")}
+    <div data-level="adv">${chk("battery_saver", s.battery_saver !== false, "Go easy on the battery", "Live typing updates less often when unplugged.")}
     <div class="field"><label for="use_gpu">Graphics card</label>${sel("use_gpu", [["auto", "Use my NVIDIA card if it works"], ["off", "Always use the processor"]], s.use_gpu || "auto")}<span class="hint" id="gpu-sum"></span>
       <div class="row"><button class="btn" id="gpu-install" type="button" hidden>Install GPU support (about 1 GB)</button><button class="btn" id="gpu-remove" type="button" hidden>Remove GPU support</button></div></div>
-    ${st.fast_mac_here ? `<div class="field"><label for="fast_mac">Mac speech engine</label>${sel("fast_mac", [["auto", "Use the fast Apple Silicon engine"], ["off", "Always use the standard engine"]], s.fast_mac || "auto")}<span class="hint">Same speech models and accuracy, but much quicker on a Mac with an Apple chip (M1 or newer). The first recording downloads a small extra part. If it can't start, the standard engine is used automatically.</span></div>` : ""}
-    <div class="row"><button class="btn" id="bench" type="button">Run benchmark</button><span class="hint">Times the speech model with generated noise. It never uses your recordings or notes.</span></div>
+    ${st.fast_mac_here ? `<div class="field"><label for="fast_mac">Mac speech engine</label>${sel("fast_mac", [["auto", "Use the fast Apple Silicon engine"], ["off", "Always use the standard engine"]], s.fast_mac || "auto")}<span class="hint">Same accuracy, much quicker on Apple chips. Falls back by itself if it can't start.</span></div>` : ""}
+    <div class="row"><button class="btn" id="bench" type="button">Run benchmark</button><span class="hint">Times the model on generated noise, never your recordings.</span></div>
     <textarea class="input" id="share-out" rows="6" readonly hidden aria-label="Result to share"></textarea>
-    <div class="row"><button class="btn" id="copy-out" type="button" hidden>Copy result</button></div>
-    <div class="row"><button class="btn" id="copy-log" type="button">Copy error log</button><span class="hint">Names, folders and device names are removed first. Safe to paste into a message.</span></div>
-    <div class="row"><button class="btn" id="repair" type="button">Repair the app</button><span class="hint">Reinstalls the app's parts if something stopped working. Your recordings and notes aren't touched. Needs internet.</span></div></section>
-  <section class="section" data-level="adv"><h2>Privacy and storage</h2><p>Everything is stored on this computer only. Nothing is uploaded.</p><div class="kv" id="usage"><span>Loading...</span></div>
+    <div class="row"><button class="btn" id="copy-out" type="button" hidden>Copy result</button></div></div>
+  </section>
+  <section class="section" id="sec-notes"><h2>Notes & AI</h2>
+    <div class="field"><label for="template">Default note style</label>${sel("template", Object.entries(st.templates), s.template)}<span class="hint">Lecture adds exam points. Meeting lists decisions. Change it per note any time.</span></div>
+    ${chk("auto_notes", s.auto_notes !== false, "Write notes when I stop recording", "Needs Ollama running.")}
+    ${chk("slide_notes", s.slide_notes !== false, "Follow the lecturer's slide order", "Uses the module's slides when it has them.")}
+    ${chk("auto_chapters", s.auto_chapters !== false, "Split long recordings into chapters", "Needs the notes AI.")}
+    <div data-level="adv"><div class="field"><label for="live_notes_min">Also write notes while recording</label>${sel("live_notes_min", [[0, "Off"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [15, "Every 15 minutes"]], s.live_notes_min)}<span class="hint">Needs a fast computer.</span></div>
+    <div class="field"><label for="notes_model">AI model for notes</label><input id="notes_model" type="text" value="${esc(s.notes_model)}" list="ai-installed"><datalist id="ai-installed"></datalist><span class="hint" id="ai-hint">Checking your computer...</span>
+      <div class="row"><button class="btn" id="ai-pull" type="button" hidden>Download and use</button></div></div></div>
+  </section>
+  <section class="section" id="sec-study"><h2>Study tools</h2>
+    <h3>Note styles</h3><p class="hint">The headings the AI writes your notes under. Edit these or add your own.</p><div id="styles"></div><div class="row"><button class="btn" id="st-add" type="button">Add a style</button></div>
+    <h3>Saved prompts</h3><p class="hint">Write an instruction once, then run it on a note (More, Study) or a whole module.</p><div id="recipes"></div><div class="row"><button class="btn" id="rc-add" type="button">Add a prompt</button></div>
+  </section>
+  <section class="section" id="sec-offline"><h2>Offline & downloads</h2>
+    <h3>Ready for offline?</h3><p class="hint">Run this on good internet before a trip, so nothing downloads on slow Wi-Fi.</p>
+    <div class="row"><button class="btn" id="off-check" type="button">Check now</button><button class="btn btn-primary" id="off-fix" type="button" hidden>Download what's missing</button></div><ul class="files" id="off-out" aria-live="polite"></ul>
+    <div data-level="adv"><h3>Backup</h3><div class="field"><label for="backup_dir">Back up my notes to a folder</label><input id="backup_dir" type="text" value="${esc(s.backup_dir || "")}" placeholder="e.g. C:\\Users\\you\\OneDrive\\Backups" autocomplete="off">
+      <span class="hint" id="bk-hint">Copies new notes, audio and slides after each recording. Leave empty for off.</span><div class="row" id="bk-sugg"></div>
+      <div class="row"><button class="btn" id="bk-now" type="button">Back up now</button></div></div></div>
+  </section>
+  <section class="section" id="sec-privacy" data-level="adv"><h2>Privacy & data</h2><p>Everything is stored on this computer only. Nothing is uploaded.</p><div class="kv" id="usage"><span>Loading...</span></div>
+    <div class="kv">${st.where.map(([l, p]) => `<b>${esc(l)}</b><span>${esc(p)}</span>`).join("")}</div>
+    <div class="row"><button class="btn" id="open-data" type="button">Open the notes folder</button></div>
     <div class="row"><button class="btn" id="del-old" type="button">Delete audio older than 30 days</button><span class="hint">Keeps transcripts and notes.</span></div>
     <div class="row"><label class="sr" for="wipe-word">Type DELETE to confirm</label><input class="input" id="wipe-word" style="max-width:12rem" placeholder="Type DELETE"><button class="btn btn-danger" id="wipe" type="button">Delete all notes and recordings</button></div>
-    <span class="hint">This can't be undone. Settings and downloaded models stay.</span></section>
-  <section class="section"><h2>Note styles</h2><p>A note style is the list of headings the AI writes your notes under. Change the ones here, or add your own, such as a worked example or a case study. Pick a style for each note next to Write notes, or set the default under Notes. Changes save as you make them.</p><div id="styles"></div><div class="row"><button class="btn" id="st-add" type="button">Add a style</button></div></section>
-  <section class="section"><h2>Saved prompts</h2><p>Write an instruction once, then run it on a note (More, Run a saved prompt) or on a whole module (Modules). For example, a revision pack or a list of every formula. Changes save as you make them.</p><div id="recipes"></div><div class="row"><button class="btn" id="rc-add" type="button">Add a prompt</button></div></section>
-  <section class="section"><h2>What's new</h2><p>Version ${esc(st.version)}. Every change the app has had, newest first.</p><div class="row"><button class="btn" id="cl-btn" type="button" aria-expanded="false">Show all changes</button></div><div id="cl" hidden></div></section>
-  <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><label class="check"><input type="checkbox" id="check_updates" ${s.check_updates !== false ? "checked" : ""}><span>Look for updates when the app opens<small>This is the only time the app contacts the internet by itself. It asks GitHub for the version number and sends nothing about you.</small></span></label><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div><div class="row" id="rb-row" hidden><button class="btn" id="rb" type="button">Go back to the previous version</button><span class="hint" id="rb-msg"></span></div></section>
-  <section class="section" data-level="adv"><h2>Your data</h2><p>Everything stays on this computer. No accounts, no ads, no fees, no tracking.</p>
-    <div class="kv">${st.where.map(([l, p]) => `<b>${esc(l)}</b><span>${esc(p)}</span>`).join("")}</div>
-    <div class="row"><button class="btn" id="open-data" type="button">Open the notes folder</button></div></section>
-  <section class="section"><h2>Help</h2>
+    <span class="hint">Can't be undone. Settings and downloaded models stay.</span></section>
+  <section class="section" id="sec-advanced" data-level="adv"><h2>Advanced</h2>
+    ${chk("tray", s.tray !== false, "Keep an icon in the corner of the screen", "Start and stop recording from the tray or menu bar. Applies next time you open the app.")}
+    <h3>Test my setup</h3><p class="hint">Checks your microphone, computer audio, the notes AI and speed. Speak while it runs.</p>
+    <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul>
+    <h3>Fixes</h3>
+    <div class="row"><button class="btn" id="copy-log" type="button">Copy error log</button><span class="hint">Personal details removed first.</span></div>
+    <div class="row"><button class="btn" id="repair" type="button">Repair the app</button><span class="hint">Reinstalls the app's parts. Your notes aren't touched. Needs internet.</span></div>
+    <h3>Move settings</h3>
+    <div class="row"><button class="btn" id="save-settings" type="button">Save settings</button><button class="btn" id="export-settings" type="button">Export settings</button><button class="btn" id="import-settings" type="button">Import settings</button><input type="file" id="import-file" accept=".json,application/json" hidden></div>
+    <span class="hint">Export to move your choices to another computer. Microphone, model and folders are kept separately for each computer.</span>
+  </section>
+  <section class="section" id="sec-display"><h2>Display</h2>
+    <div class="field"><label for="ui_text">Text size</label>${sel("ui_text", [["normal", "Normal"], ["large", "Large"], ["xlarge", "Extra large"]], s.ui_text || "normal")}</div>
+    <div class="field"><label for="ui_theme">Colours</label>${sel("ui_theme", [["auto", "Match my computer"], ["light", "Light"], ["dark", "Dark"]], s.ui_theme || "auto")}</div>
+    ${chk("ui_contrast", s.ui_contrast, "High contrast", "Darker text and stronger outlines.")}
+  </section>
+  <section class="section" id="sec-about"><h2>Updates & help</h2><p>Version ${esc(st.version)}</p>
+    ${chk("check_updates", s.check_updates !== false, "Look for updates when the app opens", "The only time the app goes online by itself. It sends nothing about you.")}
+    <div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div><div class="row" id="rb-row" hidden><button class="btn" id="rb" type="button">Go back to the previous version</button><span class="hint" id="rb-msg"></span></div>
+    <div class="row"><button class="btn" id="cl-btn" type="button" aria-expanded="false">Show all changes</button></div><div id="cl" hidden></div>
+    <h3>Help</h3>
     <details><summary>Record Zoom, Teams or videos on a Mac</summary><p>Macs can't record their own sound without a free helper. Install BlackHole 2ch from existential.audio/blackhole, open Audio MIDI Setup, press +, choose Create Multi-Output Device, tick your speakers and BlackHole 2ch, then pick that device under System Settings, Sound, Output while you record.</p></details>
     <details><summary>The notes don't appear</summary><p>Notes need Ollama. Open the Ollama app and leave it running, then press Write notes. First time only: in Terminal or Command Prompt run <code>ollama pull llama3.2:3b</code>.</p></details>
     <details><summary>Keyboard shortcuts</summary><p>Alt+R starts or stops recording. Alt+P pauses or resumes recording. Alt+F flags the moment you just heard. Alt+C opens tiny captions that stay on top of Zoom or a video (Chrome and Edge). Alt+N jumps to your own notes while recording. Alt+/ goes to search. On a Mac, use Option instead of Alt.</p></details>
-    <details><summary>The text lags behind the speaker</summary><p>Choose a smaller speech model above (base or tiny), or turn off "Show words as they're spoken". Keeping the microphone close helps more than any setting.</p></details>
-    <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p></section>
-  <section class="section"><h2>Quit</h2><div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
+    <details><summary>The text lags behind the speaker</summary><p>Choose a smaller speech model (base or tiny) under Accuracy & speed, or turn off "Show words as they're spoken". Keeping the microphone close helps more than any setting.</p></details>
+    <p class="hint">Only record lectures and meetings where recording is allowed, and tell people on calls.</p>
+    <div class="row"><button class="btn" id="quit" type="button">Quit Live Transcriber</button><span class="hint">Closing the window does the same.</span></div></section></div>`;
+  document.querySelectorAll("[data-jump]").forEach((b) => b.onclick = () => { const t = $("#sec-" + b.dataset.jump); if (t) { t.scrollIntoView({ block: "start" }); t.querySelector("h2").setAttribute("tabindex", "-1"); t.querySelector("h2").focus({ preventScroll: true }); } });
   const setLevel = (lv) => { $("#settings-page").dataset.level = lv; $("#lv-basic").setAttribute("aria-pressed", lv === "basic"); $("#lv-adv").setAttribute("aria-pressed", lv === "adv"); try { localStorage.setItem("lt-level", lv); } catch (e) { /* private window: just don't remember */ } };
   $("#lv-basic").onclick = () => setLevel("basic"); $("#lv-adv").onclick = () => setLevel("adv");
   { let lv = "basic"; try { lv = localStorage.getItem("lt-level") === "adv" ? "adv" : "basic"; } catch (e) { /* ignore */ } setLevel(lv); }

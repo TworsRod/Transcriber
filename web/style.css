@@ -352,3 +352,14 @@ button.who:hover, button.who:focus-visible { color: var(--accent); }
 .dl.done .dl-note { color: var(--accent); }
 .bar.wait i { width: 35% !important; animation: dl-slide 1.4s ease-in-out infinite alternate; }
 @keyframes dl-slide { from { margin-left: 0; } to { margin-left: 65%; } }
+
+/* settings: jump links, sub-headings, "More" folds */
+.jump { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 var(--s-4, 16px); }
+.section h3 { font-size: 1rem; margin: 20px 0 4px; }
+details.more { margin: -4px 0 12px 32px; }
+details.more summary { cursor: pointer; color: var(--muted); font-size: .85rem; min-height: 24px; }
+details.more p { margin: 4px 0 0; color: var(--muted); font-size: .85rem; max-width: 36rem; }
+/* note page menu groups; home extras fold */
+.menu-h { padding: 8px 12px 2px; font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.other-ways { margin-top: 12px; }
+.other-ways summary { cursor: pointer; font-weight: 600; min-height: 32px; }
