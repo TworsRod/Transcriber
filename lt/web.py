@@ -207,7 +207,20 @@ class Handler(BaseHTTPRequestHandler):
             a.save_settings()
             return self._json({"applied": n, "settings": a.settings})
         if parts == ["prompts"] and m == "GET":
-            return self._json({"recipes": prompts.recipes()})
+            return self._json({"recipes": prompts.recipes(), "templates": prompts.template_cards(llm.TEMPLATES)})
+        if parts == ["prompts", "templates"] and m == "POST":
+            b = self._body_json()
+            try:
+                tid = prompts.save_template(str(b.get("id") or ""), b.get("name"), b.get("sections"), llm.TEMPLATES)
+            except ValueError as e:
+                raise ApiError(str(e))
+            return self._json({"id": tid, "templates": prompts.template_cards(llm.TEMPLATES)})
+        if len(parts) == 3 and parts[:2] == ["prompts", "templates"] and m == "DELETE":
+            try:
+                prompts.delete_template(parts[2], llm.TEMPLATES)
+            except ValueError as e:
+                raise ApiError(str(e), 404)
+            return self._json({"templates": prompts.template_cards(llm.TEMPLATES)})
         if parts == ["prompts", "recipes"] and m == "POST":
             return self._json({"recipes": prompts.save_recipes(self._body_json().get("recipes"))})
         if parts == ["results"] and m == "GET":
@@ -471,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
             "update": a.update_info, "modules": self._module_names(),
             "data_dir": str(config.DATA_DIR),
             "where": [[label, str(p)] for label, p in config.where_is_everything()],
-            "platform": sys.platform, "templates": {k: v[0] for k, v in llm.TEMPLATES.items()},
+            "platform": sys.platform, "templates": {k: v[0] for k, v in llm.templates().items()},
             "recovered": recovered, "slide_status": a.slide_status,
         }
 
@@ -529,7 +542,7 @@ class Handler(BaseHTTPRequestHandler):
             for k in ("title", "module"):
                 if k in b:
                     s.meta[k] = str(b[k]).strip()[:200]
-            if b.get("template") in llm.TEMPLATES:
+            if b.get("template") in llm.templates():
                 s.meta["template"] = b["template"]
             s.save()
             self.app.hub.publish("sessions")
@@ -613,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
             end = s.segments[-1]["t1"]
             text = " ".join(g["text"] for g in s.segments if g["t1"] >= end - 240)
             llm.check_model(a.notes_model())
-            return self._json({"text": llm.recap(text, a.notes_model(), (s.meta.get("template") or "lecture"))})
+            return self._json({"text": llm.recap(text, a.notes_model(), llm.template_name(s.meta.get("template") or "lecture").lower())})
         if rest == ["deadlines.ics"] and m == "GET":
             notes = s.read_text("notes.md")
             if not notes.strip():

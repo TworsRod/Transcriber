@@ -94,3 +94,59 @@ def delete_result(rid):
     if not RESULT_ID.fullmatch(rid) or not f.exists():
         raise ValueError("That result is already gone.")
     f.unlink()
+
+
+# ---- note styles (the sections the AI writes notes under)
+MAX_TEMPLATES, MAX_SECTIONS, MAX_SECTION = 30, 15, 120
+
+
+def templates(builtin):
+    """{id: (name, [sections])}: the built-in styles, then the student's changes to them and their own styles."""
+    out = {k: (v[0], list(v[1])) for k, v in builtin.items()}
+    saved = _read().get("templates")
+    for tid, t in (saved.items() if isinstance(saved, dict) else []):
+        if isinstance(t, dict) and t.get("name") and isinstance(t.get("sections"), list) and t["sections"]:
+            out[tid] = (str(t["name"]), [str(x) for x in t["sections"]])
+    return out
+
+
+def template_cards(builtin):
+    """For the Settings page: every style with whether it is built in and whether the student has changed it."""
+    saved = _read().get("templates")
+    saved = saved if isinstance(saved, dict) else {}
+    return [{"id": k, "name": v[0], "sections": v[1], "builtin": k in builtin, "edited": k in builtin and k in saved}
+            for k, v in templates(builtin).items()]
+
+
+def save_template(tid, name, sections, builtin):
+    """Save a style. A known id is replaced (for a built-in style that makes the student's own version); anything else is a new style. Returns its id."""
+    name = str(name or "").strip()[:MAX_NAME]
+    lines = sections if isinstance(sections, list) else str(sections or "").splitlines()
+    secs = [re.sub(r"^[#\-*\u2022\s]+", "", str(x)).strip()[:MAX_SECTION] for x in lines]
+    secs = [x for x in secs if x][:MAX_SECTIONS]
+    if not name or not secs:
+        raise ValueError("Give the style a name and at least one section.")
+    d = _read()
+    saved = d.get("templates") if isinstance(d.get("templates"), dict) else {}
+    if tid not in builtin and tid not in saved:
+        if len(saved) >= MAX_TEMPLATES:
+            raise ValueError("That's the most styles you can keep. Delete one first.")
+        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30] or "style"
+        tid = base
+        while tid in builtin or tid in saved:
+            tid = f"{base}-{secrets.token_hex(2)}"
+    saved[tid] = {"name": name, "sections": secs}
+    d["templates"] = saved
+    _write(d)
+    return tid
+
+
+def delete_template(tid, builtin):
+    """Delete the student's own style, or put a built-in one back to how it came."""
+    d = _read()
+    saved = d.get("templates") if isinstance(d.get("templates"), dict) else {}
+    if tid not in saved:
+        raise ValueError("That style is already as it came.")
+    del saved[tid]
+    d["templates"] = saved
+    _write(d)

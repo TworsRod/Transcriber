@@ -160,3 +160,58 @@ def test_saved_prompts_run_on_a_note_and_a_module(tmp_path):
                 assert e.code == 404
     finally:
         httpd.shutdown()
+
+
+def test_note_styles_can_be_changed_added_and_put_back(tmp_path):
+    from lt import llm, prompts
+    fakes.install(tmp_path, pace=0.002)
+    b = llm.TEMPLATES
+    assert {"worked", "case"} <= set(b)
+    assert [c["builtin"] for c in prompts.template_cards(b)].count(True) == len(b)
+    # change a built-in style, and add one of our own (bullets and blank lines in the list are tidied away)
+    prompts.save_template("lecture", "Lecture", ["Summary", "Exam traps"], b)
+    mine = prompts.save_template("", "Audit planning", "## Risks\n- Materiality\n\n  Procedures  \n", b)
+    assert mine == "audit-planning" and prompts.save_template("", "Audit planning", "x", b).startswith("audit-planning-")
+    cards = {c["id"]: c for c in prompts.template_cards(b)}
+    assert cards["lecture"]["edited"] and cards["lecture"]["sections"] == ["Summary", "Exam traps"]
+    assert cards[mine]["sections"] == ["Risks", "Materiality", "Procedures"] and not cards[mine]["builtin"]
+    # the notes prompt uses the changed headings
+    seen = []
+    llm.generate = lambda model, prompt, **k: seen.append(prompt) or "ok"
+    llm.make_notes("word " * 50, "m", template="lecture")
+    llm.make_notes("word " * 50, "m", template=mine)
+    llm.make_notes("word " * 50, "m", template="deleted-style")  # an unknown style falls back to Lecture
+    assert "## Exam traps" in seen[0] and "## Procedures" in seen[1] and "## Exam traps" in seen[2]
+    # put back / delete
+    prompts.delete_template("lecture", b)
+    assert llm.templates()["lecture"] == llm.TEMPLATES["lecture"]
+    prompts.delete_template(mine, b)
+    assert mine not in llm.templates()
+    for bad in (lambda: prompts.delete_template("lecture", b), lambda: prompts.save_template("", "", "x", b), lambda: prompts.save_template("", "N", " \n", b)):
+        try:
+            bad()
+            assert False
+        except ValueError:
+            pass
+
+
+def test_note_styles_over_the_web(tmp_path):
+    fakes.install(tmp_path, pace=0.002)
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    try:
+        r = json.loads(_call(port, "/api/prompts/templates", {"name": "Case study 2", "sections": "Facts\nIssue"})[1])
+        assert r["id"] == "case-study-2" and r["id"] in json.loads(_call(port, "/api/state")[1])["templates"]
+        sid = json.loads(_call(port, "/api/sessions")[1])["sessions"][0]["id"]
+        _call(port, f"/api/session/{sid}/meta", {"template": r["id"]})
+        assert json.loads(_call(port, f"/api/session/{sid}")[1])["meta"]["template"] == "case-study-2"
+        _call(port, f"/api/prompts/templates/{r['id']}", method="DELETE")
+        try:
+            _call(port, "/api/prompts/templates", {"name": "", "sections": ""})
+            assert False
+        except Exception as e:
+            assert e.code == 400
+    finally:
+        httpd.shutdown()

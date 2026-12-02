@@ -15,6 +15,7 @@ Free, private, works offline. Nothing leaves your computer and nothing needs a s
 - Revision tools: flashcards and practice questions made from a note, with an Anki export
 - Timestamped typed notes: points you type while recording are stamped with the time, and tapping one later replays that moment
 - Saved prompts: write an instruction once (revision pack, formula list...) and run it on one note or a whole module
+- Note styles you can edit or add (worked example, case study...), chosen per note
 - Speaker labels ("Speaker 1/2...", renameable), worked out offline from the saved audio
 - "Ask your lectures": ask a question and get an answer from your own transcripts
 - One-click updates from inside the app

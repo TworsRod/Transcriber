@@ -17,9 +17,23 @@ TEMPLATES = {
                             "Readings, cases and sources mentioned", "Takeaways", "Questions to follow up"]),
     "tutorial": ("Tutorial", ["Summary (2-4 sentences)", "Questions covered (with the working and answers given)",
                               "Methods & formulas used", "Common mistakes the tutor pointed out", "To practise"]),
+    "worked": ("Worked example", ["Problem (what is asked, with the figures given)", "Method and formulas used",
+                                  "Step-by-step working", "Answer", "Common mistakes"]),
+    "case": ("Case study", ["Summary of the case (2-4 sentences)", "Facts", "Issue", "Rule (law or standard applied)",
+                            "Application (how the rule applies to these facts)", "Conclusion", "Exam takeaways"]),
     "meeting": ("Meeting", ["Summary (2-4 sentences)", "Decisions made", "Action items (who, what, by when)",
                             "Open questions", "Next meeting"]),
 }
+
+def templates():
+    """Every note style: the built-in ones, with whatever the student has changed or added in Settings."""
+    from . import prompts
+    return prompts.templates(TEMPLATES)
+
+
+def template_name(tid):
+    return (templates().get(tid) or ("Lecture",))[0]
+
 
 NOTES_PROMPT = """You are helping a university accountancy student turn a raw {kind} transcript into clean notes.
 
@@ -171,7 +185,8 @@ def mine_block(mine):
 
 
 def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=None, template="lecture", mine="", slides=""):
-    kind, secs = TEMPLATES.get(template) or TEMPLATES["lecture"]
+    styles = templates()
+    kind, secs = styles.get(template) or styles["lecture"]
     sections = "\n".join(f"  ## {x}" for x in secs)
     parts = split_words(transcript)
     out = []

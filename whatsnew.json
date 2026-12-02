@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.34.0",
+    "items": [
+      "Note styles you can edit. Under Settings, Note styles, you can change the headings the AI writes your notes under, or add your own. Two new styles come ready-made: Worked example (problem, method, step-by-step working, answer, common mistakes) and Case study (facts, issue, rule, application, conclusion, for law-style cases). Edit any style, add one such as Audit planning, and pick it for a note next to Write notes. Put back the original gets a changed style back to how it came."
+    ]
+  },
+  {
     "v": "2.33.0",
     "items": [
       "Saved prompts. Under Settings, Saved prompts, write an instruction once, such as a revision pack, every formula and journal entry, or a glossary (three examples are there to start). Then open any note, press More, Run a saved prompt, or open Modules and run one over every note in that module at once. The AI works on your notes, and the answer is kept next to the note or module, where you can copy it, save it as a file, or delete it. Needs the AI helper (Ollama) running."

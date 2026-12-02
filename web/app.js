@@ -996,6 +996,7 @@ function settingsView() {
     <div class="row"><button class="btn" id="del-old" type="button">Delete audio older than 30 days</button><span class="hint">Keeps transcripts and notes.</span></div>
     <div class="row"><label class="sr" for="wipe-word">Type DELETE to confirm</label><input class="input" id="wipe-word" style="max-width:12rem" placeholder="Type DELETE"><button class="btn btn-danger" id="wipe" type="button">Delete all notes and recordings</button></div>
     <span class="hint">This can't be undone. Settings and downloaded models stay.</span></section>
+  <section class="section"><h2>Note styles</h2><p>A note style is the list of headings the AI writes your notes under. Change the ones here, or add your own, such as a worked example or a case study. Pick a style for each note next to Write notes, or set the default under Notes. Changes save as you make them.</p><div id="styles"></div><div class="row"><button class="btn" id="st-add" type="button">Add a style</button></div></section>
   <section class="section"><h2>Saved prompts</h2><p>Write an instruction once, then run it on a note (More, Run a saved prompt) or on a whole module (Modules). For example, a revision pack or a list of every formula. Changes save as you make them.</p><div id="recipes"></div><div class="row"><button class="btn" id="rc-add" type="button">Add a prompt</button></div></section>
   <section class="section"><h2>What's new</h2><p>Version ${esc(st.version)}. Every change the app has had, newest first.</p><div class="row"><button class="btn" id="cl-btn" type="button" aria-expanded="false">Show all changes</button></div><div id="cl" hidden></div></section>
   <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><label class="check"><input type="checkbox" id="check_updates" ${s.check_updates !== false ? "checked" : ""}><span>Look for updates when the app opens<small>This is the only time the app contacts the internet by itself. It asks GitHub for the version number and sends nothing about you.</small></span></label><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div><div class="row" id="rb-row" hidden><button class="btn" id="rb" type="button">Go back to the previous version</button><span class="hint" id="rb-msg"></span></div></section>
@@ -1023,6 +1024,29 @@ function settingsView() {
   $("#export-settings").onclick = () => api("/api/settings/export").then((d) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = "live-transcriber-settings.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Settings exported."); }).catch(fail);
   $("#import-settings").onclick = () => $("#import-file").click();
   $("#import-file").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const r = await api("/api/settings/import", { body: JSON.parse(await f.text()) }); S.state.settings = r.settings; toast(`Imported ${r.applied} settings.`); settingsView(); } catch (x) { fail(new Error("That doesn't look like a settings file from this app.")); } };
+  const refreshStyles = (list) => {  // every style picker in the app follows what was just saved
+    S.state.templates = Object.fromEntries(list.map((t) => [t.id, t.name]));
+    const sel = $("#template"); if (sel) sel.innerHTML = list.map((t) => `<option value="${esc(t.id)}" ${t.id === S.state.settings.template ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+  };
+  api("/api/prompts").then((r) => {
+    let tpl = r.templates;
+    const text = (x) => Array.isArray(x.sections) ? x.sections.join("\n") : x.sections;
+    const canDel = (x) => x.id && (!x.builtin || x.edited);
+    const drawStyles = () => {
+      $("#styles").innerHTML = tpl.map((x, i) => `<div class="recipe" data-i="${i}"><div class="field"><label for="sn${i}">Style name</label><input id="sn${i}" data-f="name" type="text" maxlength="80" value="${esc(x.name)}"></div>
+        <div class="field"><label for="ss${i}">Headings, one per line</label><textarea id="ss${i}" data-f="sections" rows="6" placeholder="For example:&#10;Summary (2-4 sentences)&#10;Key points&#10;Questions to follow up">${esc(text(x))}</textarea><span class="hint">The notes get one heading per line, in this order. A hint in brackets, like (2-4 sentences), tells the AI how to fill it.</span></div>
+        <div class="row" data-undo ${canDel(x) ? "" : "hidden"}><button class="btn-text quiet" data-del type="button">${x.builtin ? "Put back the original" : "Delete this style"}</button></div></div>`).join("");
+      document.querySelectorAll("#styles .recipe").forEach((box) => {
+        const x = tpl[+box.dataset.i];
+        const save = () => { if (!x.name.trim() || !text(x).trim()) return;
+          api("/api/prompts/templates", { body: { id: x.id, name: x.name, sections: text(x) } }).then((o) => { x.id = o.id; x.edited = !!x.builtin; box.querySelector("[data-undo]").hidden = !canDel(x); refreshStyles(o.templates); toast("Saved.", "info", 1200); }).catch(fail); };
+        box.querySelectorAll("[data-f]").forEach((f) => f.onchange = () => { x[f.dataset.f] = f.value; save(); });
+        box.querySelector("[data-del]").onclick = () => api(`/api/prompts/templates/${encodeURIComponent(x.id)}`, { method: "DELETE" }).then((o) => { tpl = o.templates; refreshStyles(tpl); drawStyles(); }).catch(fail);
+      });
+    };
+    drawStyles();
+    $("#st-add").onclick = () => { tpl.push({ id: "", name: "", sections: "", builtin: false, edited: false }); drawStyles(); const l = document.querySelectorAll("#styles input[data-f=name]"); if (l.length) l[l.length - 1].focus(); };
+  }).catch(() => {});
   api("/api/prompts").then((r) => {
     let rec = r.recipes;
     const save = () => { const ok = rec.filter((x) => x.name.trim() && x.prompt.trim()); api("/api/prompts/recipes", { body: { recipes: ok } }).then((o) => { ok.forEach((x, i) => { if (o.recipes[i]) x.id = o.recipes[i].id; }); toast("Saved.", "info", 1200); }).catch(fail); };

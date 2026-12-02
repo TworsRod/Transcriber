@@ -269,7 +269,7 @@ class AppState:
             self.save_settings()
         lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
         translate = bool(s.get("translate_to_en"))
-        if template in llm.TEMPLATES:
+        if template in llm.templates():
             s["template"] = template
             self.save_settings()
         sess = store.Session.create(module=module, language=lang)
@@ -572,7 +572,7 @@ class AppState:
 
     def _write_chapters(self, sess, model):
         dur = max([g["t1"] for g in sess.segments] or [0])
-        chapters = llm.make_chapters(list(sess.segments), dur, model, sess.meta.get("template", "lecture"))
+        chapters = llm.make_chapters(list(sess.segments), dur, model, llm.template_name(sess.meta.get("template", "lecture")))
         sess.write_text("chapters.json", json.dumps(chapters))
         return chapters
 
