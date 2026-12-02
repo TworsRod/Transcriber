@@ -80,6 +80,10 @@ def fake_generate(model, prompt, timeout=0, on_token=None, max_tokens=None, shou
         text = "Q: What does a lessee record at the start of a lease?\nA: A right-of-use asset and a lease liability.\n\nQ: How is the liability measured?\nA: The present value of the remaining lease payments."
     elif "practice questions" in prompt:
         text = "Q: A lessee signs a 3-year lease. What does it record on day one?\nA: A right-of-use asset and a lease liability, both at the present value of the payments."
+    elif "Merge them into ONE result" in prompt:
+        text = "## Revision pack\n- Merged: the liability is the present value of the lease payments."
+    elif "Follow the instruction below" in prompt:
+        text = "## Revision pack\n- Liability = present value of the lease payments."
     elif "Translate the following" in prompt:
         text = "## 摘要\n本讲介绍了 **IFRS 16**。"
     elif "JSON list" in prompt:

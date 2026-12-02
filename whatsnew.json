@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.33.0",
+    "items": [
+      "Saved prompts. Under Settings, Saved prompts, write an instruction once, such as a revision pack, every formula and journal entry, or a glossary (three examples are there to start). Then open any note, press More, Run a saved prompt, or open Modules and run one over every note in that module at once. The AI works on your notes, and the answer is kept next to the note or module, where you can copy it, save it as a file, or delete it. Needs the AI helper (Ollama) running."
+    ]
+  },
+  {
     "v": "2.32.0",
     "items": [
       "Made the app kinder to Macs with 8 GB of memory. The notes AI no longer loads while you record, and after a lecture the speech model is released before the notes are written, then the notes AI is released a couple of minutes later. This stops the Mac slowing down or swapping to disk."

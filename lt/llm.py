@@ -191,6 +191,41 @@ def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=
     return body
 
 
+RECIPE_PROMPT = """Follow the instruction below using ONLY the material that comes after it. Do not invent facts, numbers, standards or examples that are not in the material.
+Write short, plain Markdown the way a sharp student writes their own notes. No filler openers, no closing summary.
+
+Instruction: {instruction}
+
+Material{label}:
+{text}
+"""
+
+COMBINE_PROMPT = """Below are several partial results from following this instruction on different parts of a student's notes:
+
+Instruction: {instruction}
+
+Merge them into ONE result that follows the instruction. Remove repeats and keep the structure the instruction asks for. Use only what is below. Output only the merged result.
+
+{text}
+"""
+
+
+def run_recipe(instruction, docs, model, progress=lambda m: None):
+    """Follow a saved prompt over one or many notes. docs = [(label, text)]. Long material is done in parts, then merged."""
+    parts = [(label, chunk) for label, text in docs for chunk in split_words(text, 2500) if chunk.strip()]
+    outs = []
+    for i, (label, chunk) in enumerate(parts, 1):
+        progress(f"Running your prompt... part {i} of {len(parts)}")
+        outs.append(generate(model, RECIPE_PROMPT.format(instruction=instruction, text=chunk,
+                                                         label=f" ({label})" if len(docs) > 1 else "")))
+    while len(outs) > 1:
+        progress("Putting the results together...")
+        groups = [outs[i:i + 4] for i in range(0, len(outs), 4)]
+        outs = [g[0] if len(g) == 1 else generate(model, COMBINE_PROMPT.format(instruction=instruction, text="\n\n---\n\n".join(g)))
+                for g in groups]
+    return outs[0] if outs else ""
+
+
 def rolling_notes(text, model):
     return generate(model, ROLLING_PROMPT.format(text=text), max_tokens=400)
 

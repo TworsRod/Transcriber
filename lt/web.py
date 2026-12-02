@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
-from . import backup, config, downloads, exporters, extras, factcheck, index, llm, maintenance, projects, store, study, trash
+from . import backup, config, downloads, exporters, extras, factcheck, index, llm, maintenance, projects, prompts, store, study, trash
 from .state import changelog, whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
 
 
@@ -206,6 +206,19 @@ class Handler(BaseHTTPRequestHandler):
             n = config.import_settings(a.settings, self._body_json())
             a.save_settings()
             return self._json({"applied": n, "settings": a.settings})
+        if parts == ["prompts"] and m == "GET":
+            return self._json({"recipes": prompts.recipes()})
+        if parts == ["prompts", "recipes"] and m == "POST":
+            return self._json({"recipes": prompts.save_recipes(self._body_json().get("recipes"))})
+        if parts == ["results"] and m == "GET":
+            scope, target = ("note", q.get("note", "")) if q.get("note") else ("module", q.get("module", ""))
+            return self._json({"results": prompts.list_results(scope, target)})
+        if len(parts) == 2 and parts[0] == "results" and m == "DELETE":
+            try:
+                prompts.delete_result(parts[1])
+            except ValueError as e:
+                raise ApiError(str(e), 404)
+            return self._json({"ok": True})
         if parts == ["devices"] and m == "GET":
             c, mi = a.devices(refresh=q.get("refresh") == "1")
             return self._json({"computer": list(c), "mics": list(mi)})
@@ -610,6 +623,8 @@ class Handler(BaseHTTPRequestHandler):
             if not items:
                 raise ApiError("No tasks with a clear date were found in these notes.")
             return self._send(200, exporters.to_ics(items, s.folder.name).encode("utf-8"), "text/calendar; charset=utf-8")
+        if rest == ["recipe"] and m == "POST":
+            return self._json(self.app.run_recipe(self._body_json().get("id", ""), sid=sid))
         if rest == ["study"] and m == "GET":
             return self._json(study.load(s))
         if rest == ["study"] and m == "POST":
@@ -865,6 +880,8 @@ class Handler(BaseHTTPRequestHandler):
         if len(rest) == 3 and rest[1] == "files" and m == "DELETE":
             p.remove_file(rest[2])
             return self._json({"files": p.files()})
+        if rest[1:] == ["recipe"] and m == "POST":
+            return self._json(a.run_recipe(self._body_json().get("id", ""), module=name))
         if rest[1:] == ["suggest-terms"] and m == "POST":
             model = a.notes_model()
             text = " ".join(pg["text"] for pg in p.pages())

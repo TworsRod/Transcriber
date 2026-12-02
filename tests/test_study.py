@@ -105,3 +105,58 @@ def test_session_returns_points_and_notes_prompt_has_no_stamps(tmp_path):
         assert "[00:14]" not in mine and "Chapter seven is due" in mine
     finally:
         httpd.shutdown()
+
+
+def _wait_job_done(port, kind):
+    for _ in range(150):
+        time.sleep(0.1)
+        if all(j["done"] for j in json.loads(_call(port, "/api/jobs")[1])["jobs"] if j["kind"] == kind):
+            return
+
+
+def test_saved_prompts_run_on_a_note_and_a_module(tmp_path):
+    from lt import prompts
+    fakes.install(tmp_path, pace=0.002)
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    try:
+        # starter examples until the student changes them; blank and extra entries are tidied away
+        assert [r["id"] for r in json.loads(_call(port, "/api/prompts")[1])["recipes"]] == ["revision-pack", "formulas", "glossary"]
+        saved = json.loads(_call(port, "/api/prompts/recipes", {"recipes": [
+            {"id": "mine", "name": "Exam traps", "prompt": "List the traps."}, {"name": "", "prompt": "x"}, {"id": "../x", "name": "B", "prompt": "y"}, "junk"]})[1])["recipes"]
+        assert [r["name"] for r in saved] == ["Exam traps", "B"] and saved[0]["id"] == "mine" and saved[1]["id"] != "../x"
+        assert (tmp_path / "prompts.json").exists()
+        sessions = json.loads(_call(port, "/api/sessions")[1])["sessions"]
+        sid = next(s["id"] for s in sessions if s["module"] == "ACC201")
+        _call(port, f"/api/session/{sid}/recipe", {"id": "mine"})
+        _wait_job_done(port, "recipe")
+        res = json.loads(_call(port, f"/api/results?note={sid}")[1])["results"]
+        assert len(res) == 1 and res[0]["recipe"] == "Exam traps" and "present value" in res[0]["text"]
+        # a module with two notes: each is run, then merged into one saved result
+        _call(port, "/api/modules/ACC201/recipe", {"id": "mine"})
+        _wait_job_done(port, "recipe")
+        mod = json.loads(_call(port, "/api/results?module=ACC201")[1])["results"]
+        assert len(mod) == 1 and "Merged" in mod[0]["text"]
+        try:
+            _call(port, "/api/modules/Nothing/recipe", {"id": "mine"})
+            assert False
+        except Exception as e:
+            assert e.code == 400
+        try:
+            _call(port, f"/api/session/{sid}/recipe", {"id": "gone"})
+            assert False
+        except Exception as e:
+            assert e.code == 404
+        # delete, and refuse anything that isn't a result id
+        _call(port, f"/api/results/{res[0]['id']}", method="DELETE")
+        assert json.loads(_call(port, f"/api/results?note={sid}")[1])["results"] == []
+        for bad in ("..%2Fsettings", "nope"):
+            try:
+                _call(port, f"/api/results/{bad}", method="DELETE")
+                assert False
+            except Exception as e:
+                assert e.code == 404
+    finally:
+        httpd.shutdown()

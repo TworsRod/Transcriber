@@ -159,7 +159,7 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-dl-x]"); if (!b) return;
   delete S.downloads[b.dataset.dlX]; paintDownloads(); api(`/api/downloads/${encodeURIComponent(b.dataset.dlX)}/dismiss`, { body: {} }).catch(() => {});
 });
-const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
+const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", recipe: "Running a saved prompt", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {
   const el = $("#running"); if (!el) return;
@@ -201,6 +201,7 @@ function onJob(j) {
     if (N && j.session === N.id) { N.streaming = false; reloadNote().then(paintAll); }
     if (j.kind === "pull" && !j.error) { toast(`${j.result} is ready and now used for notes.`, "info", 8000); loadState(); }
     if (j.kind === "backup" && !j.error) toast(`Backed up (${j.result} files copied).`, "info", 2500);
+    if (j.kind === "recipe" && !j.error && S.onResults) S.onResults();
     if (j.kind === "terms") { if (location.hash === "#/modules") route(true); }
     setTimeout(() => { delete S.jobs[j.id]; paintJobs(); paintRunning(); }, 600);
     if (j.cancelled) toast("Stopped.", "info", 2500);
@@ -559,6 +560,7 @@ function menuHtml() {
   return `<div class="menu" role="menu" id="menu">
     <button role="menuitem" data-p="translate" type="button">Translate</button>
     ${d.segments.length ? `<button role="menuitem" data-p="study" type="button">Flashcards and questions</button>` : ""}
+    ${d.segments.length ? `<button role="menuitem" data-p="recipe" type="button">Run a saved prompt</button>` : ""}
     ${d.segments.length ? `<button role="menuitem" data-p="factcheck" type="button">Check against slides</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="polish" type="button">Improve transcript</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
@@ -630,6 +632,20 @@ function paintPanel() {
       if (r.cards.length) $("#mk-cards").textContent = "Make flashcards again";
       if (r.questions.length) $("#mk-qs").textContent = "Make questions again";
     }).catch(fail);
+  } else if (N.panel === "recipe") {
+    el.innerHTML = `<div class="section"><h2>Run a saved prompt</h2><div id="rc-body"><p class="hint">Loading...</p></div></div>`;
+    const draw = async () => {
+      let rec, res;
+      try { rec = (await api("/api/prompts")).recipes; res = (await api(`/api/results?note=${encodeURIComponent(N.id)}`)).results; } catch (e) { return fail(e); }
+      const box = $("#rc-body"); if (!box) return;
+      box.innerHTML = rec.length ? `<div class="row"><div class="field"><label for="rc">Saved prompt</label>${recipeSelect("rc", rec)}</div><button class="btn btn-primary" id="do" type="button">Run on this note</button><button class="btn-text quiet" id="no" type="button">Close</button></div>
+        <span class="hint">Runs on the notes, or on the transcript if there are no notes yet. Needs the AI helper (Ollama) running. Write or change prompts under Settings, Saved prompts.</span>${resultsHtml(res)}`
+        : `<p class="hint">You have no saved prompts yet. Add one under <a href="#/settings">Settings</a>, Saved prompts.</p><button class="btn-text quiet" id="no" type="button">Close</button>`;
+      if ($("#do")) $("#do").onclick = () => api(`/api/session/${encodeURIComponent(N.id)}/recipe`, { body: { id: $("#rc").value } }).then(() => toast("Running it now. The answer appears here when it is ready.", "info", 4000)).catch(fail);
+      const no = $("#no"); if (no) no.onclick = () => { N.panel = null; paintPanel(); };
+      bindResults(box, res, draw);
+    };
+    draw();
   } else if (N.panel === "factcheck") {
     el.innerHTML = `<div class="section"><h2>Check against slides</h2><ul class="files" id="fc"><li class="hint">Checking...</li></ul><button class="btn-text quiet" id="no" type="button">Close</button></div>`;
     const base = `/api/session/${encodeURIComponent(N.id)}/factcheck`;
@@ -656,7 +672,7 @@ function paintPanel() {
 function paintJobs() {
   const N = S.N, el = $("#jobs"); if (!el || !N) return;
   const mine = Object.values(S.jobs).filter((j) => j.session === N.id && !j.done);
-  const label = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", separate: "Separating overlapping voices", import: "Transcribing" };
+  const label = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", recipe: "Running a saved prompt", separate: "Separating overlapping voices", import: "Transcribing" };
   el.innerHTML = mine.map((j) => `<p class="writing"><span class="dot pulse"></span>${esc(j.message && j.message !== "Starting..." ? j.message : (label[j.kind] || "Working") + "...")}</p>`).join("");
 }
 
@@ -870,6 +886,20 @@ function askView() {
 }
 
 /* ---------- modules */
+/* saved prompts: the results they make are shown the same way on a note and on a module */
+const recipeSelect = (id, list) => `<select id="${id}">${list.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}</select>`;
+function resultsHtml(list) {
+  return list.map((r) => `<details class="result" data-id="${esc(r.id)}"><summary>${esc(r.recipe)}, ${esc(when(r.created, true))}</summary><div class="notes">${md(r.text)}</div>
+    <div class="row"><button class="btn" data-copy type="button">Copy</button><button class="btn" data-save type="button">Save as file</button><button class="btn-text quiet" data-del type="button">Delete</button></div></details>`).join("");
+}
+function bindResults(el, list, again) {
+  el.querySelectorAll(".result").forEach((box) => {
+    const r = list.find((x) => x.id === box.dataset.id);
+    box.querySelector("[data-copy]").onclick = async () => { try { await navigator.clipboard.writeText(r.text); toast("Copied."); } catch (e) { toast("Couldn't copy. Select the text and copy it instead.", "error"); } };
+    box.querySelector("[data-save]").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([r.text], { type: "text/markdown" })); a.download = `${r.recipe} - ${r.title}.md`.replace(/[\\/:*?"<>|]+/g, "_"); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+    box.querySelector("[data-del]").onclick = () => api(`/api/results/${encodeURIComponent(r.id)}`, { method: "DELETE" }).then(again).catch(fail);
+  });
+}
 async function modulesView() {
   view.innerHTML = `<div class="page"><h1 class="page-title">Modules</h1><p class="lede">Add the lecturer's slides or documents for a module. The app learns the names and jargon, so they're spelled right when you record, and it uses the slides when you ask questions.</p><div id="mods"><p class="hint">Loading...</p></div>
     <form class="row" id="newmod" style="margin-top:14px"><label class="sr" for="nm">New module name</label><input class="input" id="nm" style="max-width:16rem" placeholder="Module name, e.g. ACC201"><button class="btn" type="submit">Add module</button></form></div>`;
@@ -877,8 +907,9 @@ async function modulesView() {
   paintModules();
 }
 async function paintModules() {
-  let list = [];
-  try { list = (await api("/api/modules")).modules; } catch (e) { fail(e); }
+  S.resultLoaders = []; S.onResults = () => (S.resultLoaders || []).forEach((f) => f());
+  let list = [], recipes = [];
+  try { list = (await api("/api/modules")).modules; recipes = (await api("/api/prompts")).recipes; } catch (e) { fail(e); }
   for (const n of S.extraModules || []) if (!list.find((m) => m.name === n)) list.push({ name: n, files: [], terms: 0 });
   const el = $("#mods"); if (!el) return;
   if (!list.length) { el.innerHTML = `<div class="empty"><h3>No modules yet.</h3><p>Add one below, then drop in its slides.</p></div>`; return; }
@@ -886,13 +917,20 @@ async function paintModules() {
     <ul class="files">${m.files.map((f) => `<li><span>${esc(f)}</span><button class="btn-text quiet" data-rm="${esc(f)}" type="button">Remove</button></li>`).join("") || `<li class="hint">No files yet.</li>`}</ul>
     <label class="drop" data-drop="${i}">Drop slides here, or <span class="btn-text">choose files</span><input type="file" multiple hidden accept=".pdf,.pptx,.docx,.txt,.md"></label>
     <div class="field"><label for="t${i}">Key terms (${m.terms})</label><textarea id="t${i}" data-terms placeholder="Names, standards and jargon, separated by commas"></textarea><span class="hint">Edit freely. These help the app spell things right.</span></div>
-    <div class="row"><button class="btn" data-ai type="button">Find more terms with AI</button></div></section>`).join("");
+    <div class="row"><button class="btn" data-ai type="button">Find more terms with AI</button></div>
+    <div class="field" data-rc hidden><label for="rc${i}">Saved prompt for the whole module</label><div class="row">${recipeSelect("rc" + i, recipes)}<button class="btn" data-run type="button">Run on all ${esc(m.name)} notes</button></div>
+      <span class="hint">Runs over every note in this module, oldest first, then merges the answer into one. Long modules take a while. Needs the AI helper (Ollama) running.</span><div data-results></div></div></section>`).join("");
   el.querySelectorAll(".module").forEach(async (sec) => {
     const name = sec.dataset.n, base = `/api/modules/${encodeURIComponent(name)}`;
     try { sec.querySelector("[data-terms]").value = (await api(base)).terms.join(", "); } catch (e) { /* new module */ }
     sec.querySelector("[data-terms]").onchange = (e) => api(base + "/terms", { body: { terms: e.target.value } }).then(() => toast("Saved.", "info", 1500)).catch(fail);
     sec.querySelector("[data-ai]").onclick = () => api(base + "/suggest-terms", { body: {} }).then(() => toast("Looking for more terms...")).catch(fail);
     sec.querySelectorAll("[data-rm]").forEach((b) => b.onclick = async () => { try { await api(`${base}/files/${encodeURIComponent(b.dataset.rm)}`, { method: "DELETE" }); paintModules(); } catch (e) { fail(e); } });
+    const rc = sec.querySelector("[data-rc]"), out = rc.querySelector("[data-results]");
+    const showResults = async () => { try { const res = (await api(`/api/results?module=${encodeURIComponent(name)}`)).results; out.innerHTML = resultsHtml(res); bindResults(out, res, showResults); } catch (e) { /* the list stays as it was */ } };
+    if (recipes.length) { rc.hidden = false; showResults(); }
+    rc.querySelector("[data-run]").onclick = () => api(`${base}/recipe`, { body: { id: rc.querySelector("select").value } }).then(() => toast("Running it now. It can take a few minutes. The answer appears here when it is ready.", "info", 6000)).catch(fail);
+    (S.resultLoaders = S.resultLoaders || []).push(showResults);
     const drop = sec.querySelector(".drop"), inp = drop.querySelector("input");
     const send = async (files) => { for (const f of files) { try { const r = await api(`${base}/files?name=${encodeURIComponent(f.name)}`, { raw: true, method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f }); toast(`${f.name}: found ${r.new_terms.length} new terms.`); } catch (e) { fail(e); } } paintModules(); };
     inp.onchange = () => send([...inp.files]);
@@ -958,6 +996,7 @@ function settingsView() {
     <div class="row"><button class="btn" id="del-old" type="button">Delete audio older than 30 days</button><span class="hint">Keeps transcripts and notes.</span></div>
     <div class="row"><label class="sr" for="wipe-word">Type DELETE to confirm</label><input class="input" id="wipe-word" style="max-width:12rem" placeholder="Type DELETE"><button class="btn btn-danger" id="wipe" type="button">Delete all notes and recordings</button></div>
     <span class="hint">This can't be undone. Settings and downloaded models stay.</span></section>
+  <section class="section"><h2>Saved prompts</h2><p>Write an instruction once, then run it on a note (More, Run a saved prompt) or on a whole module (Modules). For example, a revision pack or a list of every formula. Changes save as you make them.</p><div id="recipes"></div><div class="row"><button class="btn" id="rc-add" type="button">Add a prompt</button></div></section>
   <section class="section"><h2>What's new</h2><p>Version ${esc(st.version)}. Every change the app has had, newest first.</p><div class="row"><button class="btn" id="cl-btn" type="button" aria-expanded="false">Show all changes</button></div><div id="cl" hidden></div></section>
   <section class="section"><h2>Updates</h2><p>Version ${esc(st.version)}</p><label class="check"><input type="checkbox" id="check_updates" ${s.check_updates !== false ? "checked" : ""}><span>Look for updates when the app opens<small>This is the only time the app contacts the internet by itself. It asks GitHub for the version number and sends nothing about you.</small></span></label><div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div><div class="row" id="rb-row" hidden><button class="btn" id="rb" type="button">Go back to the previous version</button><span class="hint" id="rb-msg"></span></div></section>
   <section class="section" data-level="adv"><h2>Your data</h2><p>Everything stays on this computer. No accounts, no ads, no fees, no tracking.</p>
@@ -984,6 +1023,22 @@ function settingsView() {
   $("#export-settings").onclick = () => api("/api/settings/export").then((d) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = "live-transcriber-settings.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Settings exported."); }).catch(fail);
   $("#import-settings").onclick = () => $("#import-file").click();
   $("#import-file").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const r = await api("/api/settings/import", { body: JSON.parse(await f.text()) }); S.state.settings = r.settings; toast(`Imported ${r.applied} settings.`); settingsView(); } catch (x) { fail(new Error("That doesn't look like a settings file from this app.")); } };
+  api("/api/prompts").then((r) => {
+    let rec = r.recipes;
+    const save = () => { const ok = rec.filter((x) => x.name.trim() && x.prompt.trim()); api("/api/prompts/recipes", { body: { recipes: ok } }).then((o) => { ok.forEach((x, i) => { if (o.recipes[i]) x.id = o.recipes[i].id; }); toast("Saved.", "info", 1200); }).catch(fail); };
+    const draw = () => {
+      $("#recipes").innerHTML = rec.map((x, i) => `<div class="recipe" data-i="${i}"><div class="field"><label for="rn${i}">Name</label><input id="rn${i}" data-f="name" type="text" maxlength="80" value="${esc(x.name)}"></div>
+        <div class="field"><label for="rp${i}">What to do</label><textarea id="rp${i}" data-f="prompt" maxlength="4000" placeholder="For example: List every formula and give one line on when to use it.">${esc(x.prompt)}</textarea></div>
+        <div class="row"><button class="btn-text quiet" data-del type="button">Delete this prompt</button></div></div>`).join("") || `<p class="hint">No saved prompts yet.</p>`;
+      document.querySelectorAll("#recipes .recipe").forEach((box) => {
+        const x = rec[+box.dataset.i];
+        box.querySelectorAll("[data-f]").forEach((f) => f.onchange = () => { x[f.dataset.f] = f.value; save(); });
+        box.querySelector("[data-del]").onclick = () => { rec.splice(+box.dataset.i, 1); draw(); save(); };
+      });
+    };
+    draw();
+    $("#rc-add").onclick = () => { rec.push({ id: "", name: "", prompt: "" }); draw(); const l = document.querySelectorAll("#recipes input[data-f=name]"); if (l.length) l[l.length - 1].focus(); };
+  }).catch(() => {});
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
   const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});
   usage();

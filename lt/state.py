@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 
-from . import backup, config, downloads, extras, llm, power, projects, rag, store, study, trash
+from . import backup, config, downloads, extras, llm, power, projects, prompts, rag, store, study, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
@@ -130,7 +130,7 @@ class AppState:
 
     # ---- background jobs (notes, translate, import...)
     # Heavy jobs use the speech model and the processor; AI jobs use Ollama. Each kind takes turns so the computer isn't swamped.
-    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "separate": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai", "study": "ai"}
+    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "separate": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai", "study": "ai", "recipe": "ai"}
     CANCELLABLE = {"import"}
 
     def start_job(self, kind, sid, fn):
@@ -608,6 +608,32 @@ class AppState:
             study.save(sess, kind, cards)
             return len(cards)
         return self.start_job("study", sid, fn)
+
+    def run_recipe(self, rid, sid=None, module=None):
+        """Follow a saved prompt on one note, or on every note in a module. The answer is saved and shown next to what it was run on."""
+        recipe = next((r for r in prompts.recipes() if r["id"] == rid), None)
+        if not recipe:
+            raise ApiError("That saved prompt isn't there any more.", 404)
+        if sid:
+            sessions, scope, target = [self.session(sid)], "note", sid
+        else:
+            module = (module or "").strip()
+            sessions = [store.Session.load(config.DATA_DIR / m["id"]) for m in reversed(store.list_metas()) if m.get("module") == module]
+            scope, target = "module", module
+        docs = [(s.label, s.read_text("notes.md").strip() or s.plain_text(with_time=False)) for s in sessions]
+        docs = [d for d in docs if len(d[1].split()) >= llm.MIN_NOTES_WORDS]
+        if not docs:
+            raise ApiError("There isn't enough in " + ("this note" if sid else "this module's notes") + " to run a prompt on yet.")
+        model = self.notes_model()
+        title = sessions[0].meta.get("title") or sessions[0].label if sid else module
+
+        def fn(progress):
+            llm.check_model(model)
+            text = llm.run_recipe(recipe["prompt"], docs, model, progress)
+            if not text.strip():
+                raise RuntimeError("The AI didn't give back anything. Try again.")
+            return prompts.save_result(recipe["name"], scope, target, title, text)["id"]
+        return self.start_job("recipe", sid or "", fn)
 
     def translate(self, sid, language):
         sess = self.session(sid)
