@@ -534,7 +534,7 @@ class AppState:
         terms = proj.terms[:80] if proj.exists else None
         template = sess.meta.get("template") or self.settings.get("template", "lecture")
         slides = llm.slide_outline(proj.pages()) if proj.exists and self.settings.get("slide_notes", True) else ""
-        mine = sess.read_text("my_notes.md")
+        mine = store.strip_points(sess.read_text("my_notes.md"))
         flagged = flagged_lines(sess)
         if flagged:
             mine += ("\nMoments the student flagged as important while listening. Make sure each is covered, "

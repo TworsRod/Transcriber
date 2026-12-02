@@ -504,6 +504,7 @@ class Handler(BaseHTTPRequestHandler):
                 "notes": s.read_text("notes.md"), "live_notes": s.read_text("notes_live.md"),
                 "translations": [{"id": t, "language": names.get(t, t.replace("_", " ").title())} for t in tr],
                 "live": live, "speakers": diarize.speakers_in(s), "my_notes": s.read_text("my_notes.md"),
+                "points": store.parse_points(s.read_text("my_notes.md")),
                 "people": projects.Project(s.meta.get("module", "")).people,
                 "writing_notes": a.busy_with(sid, "notes"),
                 "flags": s.meta.get("flags", []),

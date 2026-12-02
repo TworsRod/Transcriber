@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.31.0",
+    "items": [
+      "Your typed notes now remember when you typed them. While recording, open the Notes tab and type your own points: each line is stamped with the time, like [12:03]. After you stop, the note shows a Your typed points list, and tapping a time replays the lecture from 10 seconds before you typed it, so you hear what made you write it. The stamps are not sent to the AI, so the finished notes read the same as before."
+    ]
+  },
+  {
     "v": "2.30.0",
     "items": [
       "New revision tools. Open any note, press More, then Flashcards and questions. The app reads your notes and makes flashcards (a question on the front, the answer on the back) and exam-style practice questions with model answers, all on your computer. Tap a card to reveal its answer. Press Export for Anki to save them as a file you can import into Anki (File, Import). Needs the AI helper (Ollama) running, like writing notes does."

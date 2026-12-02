@@ -18,6 +18,31 @@ def fmt_time(sec):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
+_POINT = re.compile(r"^[ \t]*\[((?:\d+:)?\d{1,2}:\d{2})\][ \t]*")
+
+
+def _stamp_seconds(stamp):
+    secs = 0
+    for part in stamp.split(":"):
+        secs = secs * 60 + int(part)
+    return secs
+
+
+def parse_points(text):
+    """The points a student typed while recording. Each line starts with the time it was typed, like [12:03]. Returns [{'t': seconds, 'text': ...}]."""
+    out = []
+    for line in (text or "").splitlines():
+        m = _POINT.match(line)
+        if m and line[m.end():].strip():
+            out.append({"t": _stamp_seconds(m.group(1)), "text": line[m.end():].strip()})
+    return out
+
+
+def strip_points(text):
+    """The same notes without the [12:03] stamps, for the AI."""
+    return "\n".join(_POINT.sub("", line) for line in (text or "").splitlines())
+
+
 def _atomic_write(path, text):
     """Write via a temp file so a crash or power cut never leaves a half-written file."""
     path = Path(path)

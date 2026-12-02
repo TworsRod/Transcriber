@@ -72,3 +72,36 @@ def test_study_endpoints(tmp_path):
             assert e.code == 400
     finally:
         httpd.shutdown()
+
+
+def test_typed_points_are_found_and_hidden_from_the_ai():
+    from lt import store
+    text = "[05:12] Lessee records an asset\n[1:02:03]  Second point\nno stamp here\n[07:00]\n  [00:09] Indented"
+    assert store.parse_points(text) == [{"t": 312, "text": "Lessee records an asset"}, {"t": 3723, "text": "Second point"}, {"t": 9, "text": "Indented"}]
+    assert store.strip_points(text) == "Lessee records an asset\nSecond point\nno stamp here\n\nIndented"
+    assert store.parse_points("") == [] and store.strip_points(None) == ""
+
+
+def test_session_returns_points_and_notes_prompt_has_no_stamps(tmp_path):
+    fakes.install(tmp_path, pace=0.002)
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    seen = []
+    real = fakes.fake_generate
+    web.llm.generate = lambda model, prompt, **k: (seen.append(prompt), real(model, prompt, **k))[1]
+    try:
+        sid = json.loads(_call(port, "/api/sessions")[1])["sessions"][0]["id"]
+        _call(port, f"/api/session/{sid}/mynotes", {"text": "[00:14] Liability is the present value\n[00:30] Chapter seven is due"})
+        d = json.loads(_call(port, f"/api/session/{sid}")[1])
+        assert [p["t"] for p in d["points"]] == [14, 30]
+        _call(port, f"/api/session/{sid}/make-notes", {})
+        for _ in range(100):
+            time.sleep(0.1)
+            if any("Liability is the present value" in p for p in seen):
+                break
+        mine = [p for p in seen if "Liability is the present value" in p][0]
+        assert "[00:14]" not in mine and "Chapter seven is due" in mine
+    finally:
+        httpd.shutdown()

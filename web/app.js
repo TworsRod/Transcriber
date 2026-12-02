@@ -674,14 +674,34 @@ function paintNotes() {
     return;
   }
   const live = d.live_notes && d.live_notes.trim();
-  if (d.notes.trim() || N.streaming) { el.innerHTML = `<div class="notes ${N.streaming ? "caret" : ""}">${md(d.notes)}</div>`; return; }
+  if (d.notes.trim() || N.streaming) { el.innerHTML = `${N.streaming ? "" : pointsHtml(d)}<div class="notes ${N.streaming ? "caret" : ""}">${md(d.notes)}</div>`; bindPoints(el); return; }
   if (d.live) {
-    el.innerHTML = `<div class="field"><label for="mine">Your notes</label><textarea class="notes-editor" id="mine" style="min-height:40vh" placeholder="Type your own points as you go. When you stop, they're merged into the finished notes.">${esc(d.my_notes || "")}</textarea></div>${live ? `<div class="notes">${md(d.live_notes)}</div>` : ""}`;
-    const m = $("#mine"); m.oninput = debounce(() => { d.my_notes = m.value; api(`/api/session/${encodeURIComponent(N.id)}/mynotes`, { body: { text: m.value } }).catch(fail); }, 600);
+    el.innerHTML = `<div class="field"><label for="mine">Your notes</label><textarea class="notes-editor" id="mine" style="min-height:40vh" placeholder="Type your own points as you go. Each line is stamped with the time. When you stop, they're merged into the finished notes, and tapping a point later replays that moment.">${esc(d.my_notes || "")}</textarea></div>${live ? `<div class="notes">${md(d.live_notes)}</div>` : ""}`;
+    const m = $("#mine"); m.addEventListener("keydown", stampTyping);
+    m.oninput = debounce(() => { d.my_notes = m.value; api(`/api/session/${encodeURIComponent(N.id)}/mynotes`, { body: { text: m.value } }).catch(fail); }, 600);
     return;
   }
   if (!d.segments.length) { el.innerHTML = `<div class="empty"><h3>Nothing was heard.</h3><p>Check that the right microphone or computer audio was on, then try again.</p></div>`; return; }
-  el.innerHTML = `<div class="empty"><h3>No notes yet.</h3><p>Press Write notes to turn the transcript into a summary, key points and definitions. This uses the AI helper (Ollama) on your computer.</p></div>`;
+  el.innerHTML = pointsHtml(d) + `<div class="empty"><h3>No notes yet.</h3><p>Press Write notes to turn the transcript into a summary, key points and definitions. This uses the AI helper (Ollama) on your computer.</p></div>`; bindPoints(el);
+}
+// Typed points get the recording time at the start of each line, like [12:03], so tapping one later can replay that moment.
+const nowT = () => S.paused ? S.pausedAt : Date.now() / 1000 - S.started;
+function stampTyping(e) {  // the stamp goes in when you start typing on an empty line
+  const m = e.target;
+  if (!S.started || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+  const a = m.selectionStart;
+  if (m.value.slice(m.value.lastIndexOf("\n", a - 1) + 1, a).trim()) return;
+  m.setRangeText(`[${fmtTime(nowT())}] `, a, m.selectionEnd, "end");
+  m.dispatchEvent(new Event("input"));
+}
+const POINT_LEAD = 10;  // replay starts a little before a point was typed, since you type after you hear it
+function pointsHtml(d) {
+  const pts = d.points || []; if (d.live || !pts.length) return "";
+  return `<details class="points" open><summary>Your typed points (${pts.length})</summary><ul>${pts.map((p, i) => `<li><button class="time" type="button" data-pt="${i}" ${d.has_audio ? `aria-label="Replay from ${fmtTime(Math.max(0, p.t - POINT_LEAD))}"` : `tabindex="-1"`}>${fmtTime(p.t)}</button><span>${esc(p.text)}</span></li>`).join("")}</ul>${d.has_audio ? `<p class="hint">Tap a time to replay from ${POINT_LEAD} seconds earlier.</p>` : ""}</details>`;
+}
+function bindPoints(el) {
+  const N = S.N, d = N.data;
+  el.querySelectorAll("[data-pt]").forEach((b) => b.onclick = () => { if (d.has_audio) playFrom(Math.max(0, d.points[+b.dataset.pt].t - POINT_LEAD)); });
 }
 function toggleEdit() { const N = S.N; N.editing = !N.editing; paintActions(); paintNotes(); }
 
