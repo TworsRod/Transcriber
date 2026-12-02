@@ -251,3 +251,11 @@ def test_fast_mac_engine_is_used_on_apple_silicon_and_falls_back(tmp_path, monke
     assert macfast.load("turbo", 1620, out.append) is None
     assert "standard one is used" in out[0] and "turbo" in macfast._failed
     macfast._failed.clear()
+
+
+def test_low_memory_mac_keeps_speech_model_and_notes_ai_apart(tmp_path, monkeypatch):
+    from lt import power
+    monkeypatch.setattr(power, "_ram", {"gb": 8})
+    assert power.low_memory()
+    monkeypatch.setattr(power, "_ram", {"gb": 16})
+    assert not power.low_memory()

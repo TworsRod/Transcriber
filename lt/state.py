@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 
-from . import backup, config, downloads, extras, llm, projects, rag, store, study, trash
+from . import backup, config, downloads, extras, llm, power, projects, rag, store, study, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
@@ -220,7 +220,7 @@ class AppState:
         from . import engine as eng
         eng.preload(name)
         notes_model = self.notes_model()
-        if self.settings.get("auto_notes", True) and notes_model:
+        if self.settings.get("auto_notes", True) and notes_model and not power.low_memory():  # on 8 GB the notes AI waits until recording ends
             threading.Thread(target=lambda: _wake_ollama(notes_model), daemon=True).start()
         return True
 
@@ -285,7 +285,6 @@ class AppState:
         glossary = self.glossary(module)
         e.reduce_noise = bool(s.get("reduce_noise"))
         e.fix = lambda t: projects.Project(sess.meta.get("module", "")).fix(t)
-        from . import power
         saving = bool(s.get("battery_saver", True)) and power.on_battery()
         if saving:
             e.min_gap = e.partial_gap = 3.0  # live typing re-listens less often, which saves battery
@@ -529,6 +528,9 @@ class AppState:
         if self.busy_with(sid, "notes"):
             raise ApiError("Notes are already being written.")
         model = self.notes_model()
+        if power.low_memory() and not self.recording:
+            from . import engine
+            engine.reset_model()  # 8 GB: give the speech model's memory back before the notes AI loads
         text = sess.plain_text(with_time=False, with_speaker=True)
         proj = projects.Project(sess.meta.get("module", ""))
         terms = proj.terms[:80] if proj.exists else None

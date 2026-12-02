@@ -43,6 +43,16 @@ def ram_gb():
         return 0
 
 
+_ram = {}
+
+
+def low_memory():
+    """8 GB or less: the speech model and the notes AI can't both stay in memory comfortably."""
+    if "gb" not in _ram:
+        _ram["gb"] = ram_gb()
+    return 0 < _ram["gb"] <= 8
+
+
 def recommended_notes_model(gb=None):
     gb = ram_gb() if gb is None else gb
     if 0 < gb < 6:

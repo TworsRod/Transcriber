@@ -5,6 +5,7 @@ import urllib.error
 import urllib.request
 
 from . import config
+from . import power
 from .rag import cite
 
 TEMPLATES = {
@@ -97,7 +98,7 @@ def generate(model, prompt, timeout=1800, on_token=None, max_tokens=None, should
         opts["num_predict"] = max_tokens
     # keep_alive: the model stays loaded between requests, so the next one starts at once
     body = json.dumps({"model": model, "prompt": prompt, "stream": True,
-                       "keep_alive": "30m", "options": opts}).encode()
+                       "keep_alive": "2m" if power.low_memory() else "30m", "options": opts}).encode()
     req = urllib.request.Request(f"{config.OLLAMA_URL}/api/generate", body, {"Content-Type": "application/json"})
     out = []
     try:

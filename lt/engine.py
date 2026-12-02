@@ -94,6 +94,11 @@ def reset_model():
         _model_cache["model"], _model_cache["name"] = None, None
         import gc
         gc.collect()
+        try:  # the Mac engine keeps a cache of its own
+            import mlx.core as mx
+            mx.clear_cache()
+        except Exception:
+            pass
 
 
 def unload_if_idle(minutes=15):

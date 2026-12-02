@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.32.0",
+    "items": [
+      "Made the app kinder to Macs with 8 GB of memory. The notes AI no longer loads while you record, and after a lecture the speech model is released before the notes are written, then the notes AI is released a couple of minutes later. This stops the Mac slowing down or swapping to disk."
+    ]
+  },
+  {
     "v": "2.31.0",
     "items": [
       "Your typed notes now remember when you typed them. While recording, open the Notes tab and type your own points: each line is stamped with the time, like [12:03]. After you stop, the note shows a Your typed points list, and tapping a time replays the lecture from 10 seconds before you typed it, so you hear what made you write it. The stamps are not sent to the AI, so the finished notes read the same as before."
