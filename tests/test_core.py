@@ -463,7 +463,7 @@ def test_gpu_support_install_logic(tmp_path, monkeypatch):
         gpu.install("small")
     monkeypatch.setattr(gpu.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=50 * 2 ** 30))
     seen = []
-    monkeypatch.setattr(gpu, "_pip_run", lambda args, progress, label: seen.append(args) or True)
+    monkeypatch.setattr(gpu, "_pip_run", lambda args, progress, label, size=None: seen.append(args) or True)
     monkeypatch.setattr(gpu, "status", lambda model=None, refresh=False: {"ok": True})
     monkeypatch.setattr("lt.engine.reset_model", lambda: None)
     assert "NVIDIA card is on" in gpu.install("small")

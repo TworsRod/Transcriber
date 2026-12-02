@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
-from . import backup, config, exporters, extras, factcheck, index, llm, maintenance, projects, store, trash
+from . import backup, config, downloads, exporters, extras, factcheck, index, llm, maintenance, projects, store, trash
 from .state import changelog, whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
 
 
@@ -332,6 +332,11 @@ class Handler(BaseHTTPRequestHandler):
                 a.save_settings()
                 return text
             return self._json(a.start_job("gpu", "", fn))
+        if parts == ["downloads"] and m == "GET":
+            return self._json({"downloads": downloads.active()})
+        if len(parts) == 3 and parts[0] == "downloads" and parts[2] == "dismiss" and m == "POST":
+            downloads.dismiss(parts[1])
+            return self._json({"ok": True})
         if parts == ["jobs"] and m == "GET":
             return self._json({"jobs": [j for j in a.jobs.values() if not j["done"]]})
         if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel" and m == "POST":

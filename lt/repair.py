@@ -20,8 +20,15 @@ def broken():
     return out + extras.installed_but_broken()
 
 
-def _pip(args):
-    r = subprocess.run([sys.executable, "-m", "pip", *args], capture_output=True, text=True, timeout=1800)
+def _pip(args, label="the app's parts"):
+    from . import downloads
+    d = downloads.Download(label, "")  # shows the pop-up while pip fetches anything it's missing
+    try:
+        r = subprocess.run([sys.executable, "-m", "pip", *args], capture_output=True, text=True, timeout=1800)
+    except BaseException:
+        d.fail("The download didn't finish. Check your internet and try again.")
+        raise
+    d.done() if r.returncode == 0 else d.fail("The download didn't finish. Check your internet and try again.")
     return r.returncode == 0, r.stderr[-300:]
 
 

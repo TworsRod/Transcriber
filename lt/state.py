@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 
-from . import backup, config, extras, llm, projects, rag, store, trash
+from . import backup, config, downloads, extras, llm, projects, rag, store, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
@@ -67,6 +67,7 @@ def slugify(text):
 class AppState:
     def __init__(self):
         self.hub = Hub()
+        downloads.set_sink(self.hub.publish)  # every download reports to the window's pop-up
         self.settings = config.load_settings()
         self.engine = None
         self.live_spk = None

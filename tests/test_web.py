@@ -292,7 +292,7 @@ def test_optional_addons_are_offered_not_crashed(tmp_path, monkeypatch):
     monkeypatch.setattr(extras, "have", lambda f: False if f in gone else real(f))
     ran = []
 
-    def fake_pip(args, progress, label):
+    def fake_pip(args, progress, label, size=None):
         ran.append(args)
         gone.discard("docx")
         return True

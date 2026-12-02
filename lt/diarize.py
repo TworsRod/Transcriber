@@ -24,26 +24,32 @@ MODEL_DIR = config.DATA_DIR / "models"
 
 
 def _download(url, dest, progress, label="speaker model", sha256=None):
+    from . import downloads
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     digest = hashlib.sha256()
     req = urllib.request.Request(url, headers={"User-Agent": "LiveTranscriber"})
-    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
-        total = int(r.headers.get("Content-Length") or 0)
-        done = 0
-        while True:
-            block = r.read(1 << 20)
-            if not block:
-                break
-            f.write(block)
-            digest.update(block)
-            done += len(block)
+    the = label if label.startswith("the ") else f"the {label}"
+    with downloads.track(the, failed_text=f"Couldn't download {the}. Check your internet and try again.") as d:
+        with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
             if total:
-                progress(f"Downloading {label}... {int(100 * done / total)}%")
-    if sha256 and digest.hexdigest() != sha256:
-        tmp.unlink(missing_ok=True)
-        raise RuntimeError(f"The {label} download didn't match what was expected, so it was not used. Try again later.")
+                d.update(size=downloads.fmt_size(total))
+            done = 0
+            while True:
+                block = r.read(1 << 20)
+                if not block:
+                    break
+                f.write(block)
+                digest.update(block)
+                done += len(block)
+                if total:
+                    progress(f"Downloading {label}... {int(100 * done / total)}%")
+                    d.update(pct=100 * done / total, note=f"{downloads.fmt_size(done)} of {downloads.fmt_size(total)}")
+        if sha256 and digest.hexdigest() != sha256:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"The {label} download didn't match what was expected, so it was not used. Try again later.")
     tmp.replace(dest)
 
 

@@ -272,22 +272,31 @@ def deadlines(text, today, model):
 
 def pull(model, progress=lambda m: None):
     """Download an AI model through Ollama, reporting percent as it goes."""
+    from . import downloads
     body = json.dumps({"model": model, "stream": True}).encode()
     req = urllib.request.Request(f"{config.OLLAMA_URL}/api/pull", body, {"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=3600) as r:
-            for line in r:
-                if not line.strip():
-                    continue
-                d = json.loads(line)
-                if d.get("error"):
-                    raise OllamaError(d["error"])
-                if d.get("total"):
-                    progress(f"Downloading {model}... {int(100 * d.get('completed', 0) / d['total'])}%")
-                else:
-                    progress(f"{model}: {d.get('status', '')}")
-    except urllib.error.URLError as e:
-        raise OllamaError("Ollama isn't running. Open the Ollama app, then try again.") from e
+    with downloads.track(f"the AI model ({model})") as d:
+        try:
+            with urllib.request.urlopen(req, timeout=3600) as r:
+                biggest = 0
+                for line in r:
+                    if not line.strip():
+                        continue
+                    j = json.loads(line)
+                    if j.get("error"):
+                        raise OllamaError(j["error"])
+                    if j.get("total"):
+                        pct = int(100 * j.get("completed", 0) / j["total"])
+                        progress(f"Downloading {model}... {pct}%")
+                        if j["total"] >= biggest:  # the big layer is the model itself; small ones are config files
+                            biggest = j["total"]
+                            d.update(pct=pct, size=downloads.fmt_size(biggest),
+                                     note=f"{downloads.fmt_size(j.get('completed', 0))} of {downloads.fmt_size(biggest)}")
+                    else:
+                        progress(f"{model}: {j.get('status', '')}")
+                        d.update(note=str(j.get("status", ""))[:60])
+        except urllib.error.URLError as e:
+            raise OllamaError("Ollama isn't running. Open the Ollama app, then try again.") from e
 
 
 CHAPTERS_PROMPT = """Below is a {kind} transcript with a time stamp at the start of each block.

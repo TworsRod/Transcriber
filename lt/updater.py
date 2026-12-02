@@ -75,8 +75,21 @@ def apply_update(zip_url=None, app_dir=None, progress=lambda m: None):
     app_dir = Path(app_dir) if app_dir else config.APP_DIR
     url = zip_url or f"https://github.com/{config.REPO}/archive/refs/heads/{config.BRANCH}.zip"
     progress("Downloading the latest version...")
-    with _urlopen(url, timeout=60) as r:
-        data = r.read()
+    from . import downloads
+    with downloads.track("the app update", failed_text="Couldn't download the update. Check your internet and try again.") as d:
+        with _urlopen(url, timeout=60) as r:
+            total = int(getattr(r, "headers", {}).get("Content-Length") or 0)  # a plain stream (tests) has none
+            if total:
+                d.update(size=downloads.fmt_size(total))
+            chunks, got = [], 0
+            while True:
+                block = r.read(1 << 18)
+                if not block:
+                    break
+                chunks.append(block)
+                got += len(block)
+                d.update(pct=100 * got / total if total else None, note=f"{downloads.fmt_size(got)} so far")
+        data = b"".join(chunks)
     zf = zipfile.ZipFile(io.BytesIO(data))
     names = [n for n in zf.namelist() if not n.endswith("/")]
     if not names:
@@ -118,10 +131,11 @@ def apply_update(zip_url=None, app_dir=None, progress=lambda m: None):
         (prev / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     if _file_hash(app_dir / "requirements.txt") != old_req:
         progress("Installing new parts (this can take a few minutes)...")
-        res = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(app_dir / "requirements.txt")],
-                             capture_output=True, text=True)
-        if res.returncode != 0:
-            raise RuntimeError("Updated the app, but installing new parts failed:\n" + res.stderr[-600:])
+        with downloads.track("new app parts", failed_text="Couldn't download the new parts. Check your internet and try again."):
+            res = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(app_dir / "requirements.txt")],
+                                 capture_output=True, text=True)
+            if res.returncode != 0:
+                raise RuntimeError("Updated the app, but installing new parts failed:\n" + res.stderr[-600:])
     return changed
 
 

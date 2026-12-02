@@ -44,9 +44,9 @@ def info():
 
 def install(feature, progress=lambda m: None):
     from . import gpu
-    label, _, reqs, _ = FEATURES[feature]
+    label, _, reqs, size = FEATURES[feature]
     progress(f"Downloading {label.lower()}...")
-    if not gpu._pip_run(["install", *reqs], progress, label + ":"):
+    if not gpu._pip_run(["install", *reqs], progress, label + ":", f"about {size}"):
         raise RuntimeError("The download didn't finish. Check your internet and try again.")
     importlib.invalidate_caches()
     if not have(feature):

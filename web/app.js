@@ -94,7 +94,7 @@ function md(src) {
 let es;
 function connect() {
   es = new EventSource("/api/events");
-  es.onopen = () => { loadState().then(() => { loadSessions(); loadJobs(); route(true); }); };
+  es.onopen = () => { loadState().then(() => { loadSessions(); loadJobs(); loadDownloads(); route(true); }); };
   es.onmessage = (e) => on(JSON.parse(e.data));
 }
 function on(m) {
@@ -129,12 +129,36 @@ function on(m) {
     case "notes_start": if (N && N.id === m.id) { N.data.notes = ""; N.streaming = true; N.tab = "notes"; paintAll(); } break;
     case "notes_delta": if (N && N.id === m.id) { N.data.notes += m.text; N.streaming = true; schedulePaintNotes(); } break;
     case "job": onJob(m); break;
+    case "download": onDownload(m); break;
     case "sessions": loadSessions(); break;
     case "phone": { const el = $("#phone-state"); if (el) el.textContent = "Phone connected. Tap Start recording on the phone."; break; }
     case "slides": S.slideText = m.text; { const el = $("#slide-note"); if (el) el.textContent = m.text; } break;
     case "toast": toast(m.text, m.level === "error" ? "error" : "info"); break;
   }
 }
+// The download pop-up. Every download in the app (models, add-ons, updates) reports here, whatever page you are on.
+S.downloads = {};
+async function loadDownloads() { try { (await api("/api/downloads")).downloads.forEach((d) => { S.downloads[d.id] = d; }); paintDownloads(); } catch (e) { /* the pop-up just stays as it was */ } }
+function onDownload(d) {
+  S.downloads[d.id] = d; paintDownloads();
+  if (d.state === "done") setTimeout(() => { if (S.downloads[d.id] && S.downloads[d.id].state === "done") { delete S.downloads[d.id]; paintDownloads(); } }, 4000);
+}
+function paintDownloads() {
+  const el = $("#downloads"); if (!el) return;
+  el.innerHTML = Object.values(S.downloads).map((d) => {
+    const sized = d.size ? ` <span class="dl-size">${esc(/^about/.test(d.size) ? d.size : "about " + d.size)}</span>` : "";
+    const head = d.state === "done" ? `${esc(cap1(d.label))} is ready` : d.state === "failed" ? `Couldn't download ${esc(d.label)}` : `Downloading ${esc(d.label)}`;
+    const wait = d.state === "running" && d.pct == null;
+    const bar = d.state === "running" ? `<div class="bar ${wait ? "wait" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${wait ? "" : `aria-valuenow="${d.pct}"`} aria-label="${esc(d.label)}"><i style="width:${wait ? 35 : d.pct}%"></i></div>` : "";
+    const note = d.state === "failed" ? d.error : d.state === "done" ? "" : (d.pct != null ? `${d.pct}%${d.note ? " · " + d.note : ""}` : d.note || "Starting...");
+    return `<div class="dl ${esc(d.state)}" ${d.state === "failed" ? 'role="alert"' : ""}><div class="dl-top"><strong>${head}</strong>${d.state === "running" ? sized : ""}</div>${bar}${note ? `<p class="dl-note">${esc(note)}</p>` : ""}${d.state === "failed" ? `<button class="btn-text" type="button" data-dl-x="${esc(d.id)}">Dismiss</button>` : ""}</div>`;
+  }).join("");
+}
+const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dl-x]"); if (!b) return;
+  delete S.downloads[b.dataset.dlX]; paintDownloads(); api(`/api/downloads/${encodeURIComponent(b.dataset.dlX)}/dismiss`, { body: {} }).catch(() => {});
+});
 const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {

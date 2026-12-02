@@ -323,3 +323,16 @@ button.who:hover, button.who:focus-visible { color: var(--accent); }
 .livebar.paused .dot { background: #b7791f; }
 .livebar .paused-tag { color: var(--ink); }
 .pause-mark { text-align: center; color: var(--muted); font-size: .85rem; padding: 6px 0; border-top: 1px dashed var(--line, currentColor); margin: 4px 8px; }
+
+/* the download pop-up: one card per download, on every page */
+.downloads { position: fixed; right: 16px; bottom: 76px; z-index: 55; display: grid; gap: 8px; width: min(24rem, calc(100vw - 32px)); }
+.downloads:empty { display: none; }
+.dl { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+.dl-top { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; }
+.dl-size { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.dl-note { margin: 2px 0 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.dl.failed { border-color: var(--rec); }
+.dl.failed .dl-note { color: var(--rec); }
+.dl.done .dl-note { color: var(--accent); }
+.bar.wait i { width: 35% !important; animation: dl-slide 1.4s ease-in-out infinite alternate; }
+@keyframes dl-slide { from { margin-left: 0; } to { margin-left: 65%; } }

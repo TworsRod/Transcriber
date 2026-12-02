@@ -77,7 +77,7 @@ def load_model(name, progress=lambda m: None):
             try:  # already downloaded: load it without touching the internet at all
                 _model_cache["model"] = WhisperModel(name, local_files_only=True, **opts)
             except Exception:
-                _model_cache["model"] = WhisperModel(name, **opts)  # first time only: download once
+                _model_cache["model"] = _download_model(name, opts)  # first time only: download once, with a pop-up
         _model_cache["name"] = name
         return _model_cache["model"]
 
@@ -101,13 +101,32 @@ def unload_if_idle(minutes=15):
     return False
 
 
+# Rough download sizes in MB, so the pop-up can show how far along a first-time download is.
+MODEL_MB = {"tiny": 75, "base": 145, "small": 485, "medium": 1530, "turbo": 1620, "distil-large-v3": 1510}
+MODEL_FOLDER = {"turbo": "faster-whisper-large-v3-turbo", "distil-large-v3": "faster-distil-whisper-large-v3"}
+
+
+def _model_roots(name):
+    hub = Path.home() / ".cache" / "huggingface" / "hub"
+    folder = MODEL_FOLDER.get(name, f"faster-whisper-{name}")
+    return [hub / f"models--{org}--{folder}" for org in ("Systran", "mobiuslabs", "deepdml")]
+
+
+def _download_model(name, opts):
+    """First time only: fetch the speech model, with the download pop-up showing its size and progress."""
+    from . import downloads
+    mb = MODEL_MB.get(name, 500)
+    size = f"{mb / 1024:.1f} GB" if mb >= 1000 else f"{mb} MB"
+    from faster_whisper import WhisperModel
+    with downloads.watch_folders(f"the speech model ({name})", size, mb * 2 ** 20, lambda: _model_roots(name),
+                                 failed_text="Couldn't download the speech model. Check your internet and try again."):
+        return WhisperModel(name, **opts)
+
+
 def model_downloaded(name):
     """True if the speech model is already on this computer (so warming it up won't start a big download)."""
     name = resolve_model(name)
-    folder = {"turbo": "faster-whisper-large-v3-turbo", "distil-large-v3": "faster-distil-whisper-large-v3"}.get(
-        name, f"faster-whisper-{name}")
-    hub = Path.home() / ".cache" / "huggingface" / "hub"
-    return any((hub / f"models--{org}--{folder}").exists() for org in ("Systran", "mobiuslabs", "deepdml"))
+    return any(r.exists() for r in _model_roots(name))
 
 
 def preload(name, progress=lambda m: None):

@@ -150,8 +150,11 @@ def info():
             "ok": bool(st.get("ok"))}
 
 
-def _pip_run(args, progress, label):
-    """Run pip, passing its plain 'Downloading ...' lines on as progress. No file paths are shown."""
+def _pip_run(args, progress, label, size=None):
+    """Run pip, passing its plain 'Downloading ...' lines on as progress. No file paths are shown.
+    size (e.g. "about 1 GB") turns on the download pop-up; leave it out for things that only remove or check."""
+    from . import downloads
+    d = downloads.Download(label.rstrip(":"), size) if size is not None else None
     p = subprocess.Popen([sys.executable, "-m", "pip", *args, "--progress-bar", "off", "--disable-pip-version-check"],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail = []
@@ -161,7 +164,11 @@ def _pip_run(args, progress, label):
         if line.startswith(("Downloading", "Collecting", "Installing", "Uninstalling", "Found existing")):
             name = line.split()[1] if len(line.split()) > 1 else ""
             progress(f"{label} {line.split()[0].lower()} {name.split('/')[-1][:40]}...")
+            if d:
+                d.update(note=f"{line.split()[0]} {name.split('/')[-1][:40]}...")
     p.wait()
+    if d:
+        d.done() if p.returncode == 0 else d.fail("The download didn't finish. Check your internet and try again.")
     return p.returncode == 0
 
 
@@ -179,7 +186,7 @@ def install(model_name, progress=lambda m: None):
     if free < NEED_FREE_GB:
         raise RuntimeError(f"You need about {NEED_FREE_GB} GB free for this, and there's only {free:.1f} GB. Free some space and try again.")
     progress("Downloading NVIDIA parts (about 1 GB). This can take several minutes...")
-    if not _pip_run(["install", *PACKAGES], progress, "NVIDIA parts:"):
+    if not _pip_run(["install", *PACKAGES], progress, "NVIDIA graphics-card support:", "about 1 GB"):
         raise RuntimeError("The download didn't finish. Check your internet and try again.")
     forget_failure()
     progress("Testing your graphics card...")
@@ -210,7 +217,7 @@ def keep_working(progress=lambda m: None):
     missing = [n for n in PACKAGE_NAMES if n not in installed_versions()]
     if missing or not dll_dirs():
         progress("Putting the NVIDIA parts back...")
-        if not _pip_run(["install", "--force-reinstall", *PACKAGES], progress, "NVIDIA parts:"):
+        if not _pip_run(["install", "--force-reinstall", *PACKAGES], progress, "NVIDIA graphics-card support:", "about 1 GB"):
             raise RuntimeError("Couldn't put the NVIDIA parts back. Check your internet and try again.")
     activate()
     forget_failure()

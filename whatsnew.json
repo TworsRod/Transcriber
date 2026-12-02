@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.28.0",
+    "items": [
+      "Every download now shows a pop-up in the corner of the window, on any page. It says what is downloading, about how big it is, and how far along it is, then tells you when it is ready. If something fails it says why in plain words and stays until you press Dismiss. This now covers the speech models (including the 1.6 GB turbo model the first time you record, which used to look like the app had frozen), the speaker-label and voice-separating models, the YouTube, phone-microphone, slide and other add-ons, graphics-card support, the AI notes model, repairs, and app updates."
+    ]
+  },
+  {
     "v": "2.27.0",
     "items": [
       "The speech model list in Settings now explains each choice. For lectures with foreign accents, such as in Vietnam, pick turbo: it is the most accurate one. It downloads about 1.6 GB the first time and works best on a stronger computer. The automatic choice is unchanged."
