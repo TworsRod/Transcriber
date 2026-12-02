@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
-from . import backup, config, downloads, exporters, extras, factcheck, index, llm, maintenance, projects, prompts, store, study, trash
+from . import backup, config, downloads, exporters, extras, factcheck, index, llm, maintenance, offline, projects, prompts, store, study, trash
 from .state import changelog, whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
 
 
@@ -361,6 +361,13 @@ class Handler(BaseHTTPRequestHandler):
                 a.save_settings()
                 return text
             return self._json(a.start_job("gpu", "", fn))
+        if parts == ["offline"] and m == "GET":
+            return self._json({"rows": offline.check(a.settings)})
+        if parts == ["offline", "fix"] and m == "POST":
+            keys = self._body_json().get("keys")  # none: everything that is needed
+            if keys is not None and not (isinstance(keys, list) and all(isinstance(k, str) for k in keys)):
+                raise ApiError("Unknown item.")
+            return self._json(a.start_job("offline", "", lambda progress: offline.fix(a.settings, keys, progress)))
         if parts == ["downloads"] and m == "GET":
             return self._json({"downloads": downloads.active()})
         if len(parts) == 3 and parts[0] == "downloads" and parts[2] == "dismiss" and m == "POST":

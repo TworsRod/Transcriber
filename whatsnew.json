@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.37.0",
+    "items": [
+      "Ready for offline? check. Under Settings, Ready for offline?, press Check now to see whether the speech model, the notes AI, the speaker and voice models and the add-ons you use are all downloaded. Anything missing has a Download button, or press Download what's missing to get it all, with the usual download pop-up. Run it on good internet before a trip so nothing tries to download on hotel Wi-Fi."
+    ]
+  },
+  {
     "v": "2.36.0",
     "items": [
       "Safer voice-separation download. The extra model for separating overlapping voices is now fetched from one fixed, checked copy, and the app confirms its fingerprint before using it. If the file doesn't match, it is thrown away. Nothing changes in how you use it."

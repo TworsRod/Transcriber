@@ -159,7 +159,7 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-dl-x]"); if (!b) return;
   delete S.downloads[b.dataset.dlX]; paintDownloads(); api(`/api/downloads/${encodeURIComponent(b.dataset.dlX)}/dismiss`, { body: {} }).catch(() => {});
 });
-const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", recipe: "Running a saved prompt", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
+const JOB_LABEL = { polish: "Improving the transcript", offline: "Getting ready for offline", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", recipe: "Running a saved prompt", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {
   const el = $("#running"); if (!el) return;
@@ -196,6 +196,7 @@ function onJob(j) {
     if (j.kind === "benchmark" && j.error && S.onBenchmark) S.onBenchmark("The benchmark didn't finish: " + j.error);
     if (j.kind === "extras") { if (!j.error) toast(j.result, "info", 5000); if (S.extraWait) { S.extraWait(!j.error); S.extraWait = null; } }
     if (j.kind === "gpu") { if (!j.error) toast(j.result, "info", 12000); ["gpu-install", "gpu-remove"].forEach((i) => { const b = $("#" + i); if (b) b.disabled = false; }); if (S.onGpu) S.onGpu(); }
+    if (j.kind === "offline") { if (!j.error) toast(j.result, "info", 8000); if (S.onOffline) S.onOffline(); }
     if (j.kind === "repair") { if (S.onRepair) S.onRepair(); if (!j.error) toast(j.result, "info", 12000); }
     if (j.kind === "update" && !j.error) { toast(j.result === "updated" ? "Updated. Press Restart now at the top to start using the new version." : "You already have the latest version.", "info", 12000); loadState(); }
     if (N && j.session === N.id) { N.streaming = false; reloadNote().then(paintAll); }
@@ -993,6 +994,8 @@ function settingsView() {
     <div class="field"><label for="whisper_model">Speech model</label>${sel("whisper_model", [["auto", `Automatic (${st.auto_model})`], ...st.models.map((m) => [m, (st.model_labels || {})[m] || m])], s.whisper_model)}
     <span class="hint">Automatic picks one that keeps up on this computer and double-checks its speed after your first recording. For accented English (for example lectures abroad) choose turbo: it is the most accurate, but it downloads about 1.6 GB the first time and can lag on an older laptop. If the text lags, pick small or base.</span></div>
   </section>
+  <section class="section"><h2>Ready for offline?</h2><p>Before a trip, check that everything the app uses is already on this computer, so nothing tries to download on slow hotel Wi-Fi. Run it while you're on good internet.</p>
+    <div class="row"><button class="btn" id="off-check" type="button">Check now</button><button class="btn btn-primary" id="off-fix" type="button" hidden>Download what's missing</button></div><ul class="files" id="off-out" aria-live="polite"></ul></section>
   <section class="section" data-level="adv"><h2>Test my setup</h2><p>Checks your microphone, computer audio, the notes AI and speed. Speak while it runs.</p>
     <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul></section>
   <section class="section" data-level="adv"><h2>Speed and fixes</h2>
@@ -1080,6 +1083,15 @@ function settingsView() {
   usage();
   $("#del-old").onclick = () => api("/api/storage/delete-audio", { body: { days: 30 } }).then((r) => { toast(`Freed ${mb(r.freed)}.`); usage(); }).catch(fail);
   $("#wipe").onclick = () => api("/api/wipe", { body: { confirm: $("#wipe-word").value.trim() } }).then(() => { toast("Everything deleted."); $("#wipe-word").value = ""; usage(); loadSessions(); }).catch(fail);
+  const offCheck = async () => { const b = $("#off-check"), o = $("#off-out"); b.disabled = true; o.innerHTML = `<li class="hint">Checking...</li>`;
+    try { const r = await api("/api/offline"); const need = r.rows.filter((x) => x.need && !x.ok && x.fixable);
+      o.innerHTML = r.rows.map((x) => `<li><span><strong>${x.ok ? "Ready" : x.need ? "Missing" : "Not downloaded"}:</strong> ${esc(x.label)}${x.need ? "" : " (optional)"}${x.size && !x.ok ? ` (about ${esc(x.size)})` : ""}${x.note ? `. ${esc(x.note)}` : ""}</span>${!x.ok && x.fixable ? `<button class="btn-text" data-off="${esc(x.key)}" type="button">Download</button>` : ""}</li>`).join("") +
+        `<li class="hint">${r.rows.some((x) => x.need && !x.ok) ? "Something you use is missing." : "Everything you use is on this computer."} Optional items are only needed if you turn that feature on.</li>`;
+      $("#off-fix").hidden = !need.length;
+      document.querySelectorAll("#off-out [data-off]").forEach((x) => x.onclick = () => { x.disabled = true; api("/api/offline/fix", { body: { keys: [x.dataset.off] } }).catch((e) => { fail(e); x.disabled = false; }); });
+    } catch (e) { o.innerHTML = ""; fail(e); } b.disabled = false; };
+  $("#off-check").onclick = offCheck; S.onOffline = offCheck;
+  $("#off-fix").onclick = () => { $("#off-fix").disabled = true; api("/api/offline/fix", { body: {} }).then(() => toast("Downloading. You can keep using the app.", "info", 5000)).catch(fail).finally(() => { $("#off-fix").disabled = false; }); };
   $("#selftest").onclick = async () => { const b = $("#selftest"), o = $("#selftest-out"); b.disabled = true; o.innerHTML = `<li class="hint">Checking... the speed test can take a minute the first time.</li>`;
     try { const r = await api("/api/selftest", { body: {} }); o.innerHTML = r.results.map((x) => `<li><span><strong>${esc(x.name)}:</strong> ${x.ok ? "OK" : "Needs attention"}. ${esc(x.text)}</span></li>`).join(""); } catch (e) { o.innerHTML = ""; fail(e); } b.disabled = false; };
   applyDisplay(s);
