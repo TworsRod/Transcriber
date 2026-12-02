@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.38.0",
+    "items": [
+      "Battery mode, off unless you turn it on. Under Settings, Recording, Battery mode: when your laptop is unplugged the app uses the smaller \"small\" speech model, which drains the battery less but is less accurate with accents, and it goes back to your chosen model when you plug in. It waits for the plug state to settle before switching, shows a short message each time, and never downloads anything mid-lecture: if the small model is not downloaded yet it stays off and tells you (Ready for offline? can download it)."
+    ]
+  },
+  {
     "v": "2.37.0",
     "items": [
       "Ready for offline? check. Under Settings, Ready for offline?, press Check now to see whether the speech model, the notes AI, the speaker and voice models and the add-ons you use are all downloaded. Anything missing has a Download button, or press Download what's missing to get it all, with the usual download pop-up. Run it on good internet before a trip so nothing tries to download on hotel Wi-Fi."

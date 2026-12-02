@@ -37,7 +37,13 @@ def _size(mb):
 def speech_names(s):
     """Every speech model the settings could end up using, with why."""
     from . import engine
-    out = [(engine.resolve_model(s.get("whisper_model", "auto")), "")]
+    main = engine.resolve_model(s.get("whisper_model", "auto"))
+    out = [(main, "")]
+    if s.get("battery_mode"):
+        from . import power
+        low = power.battery_model(main)
+        if low != main:
+            out.append((low, " (for when unplugged)"))
     return out
 
 

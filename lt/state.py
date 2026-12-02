@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 
-from . import backup, config, downloads, extras, llm, power, projects, prompts, rag, store, study, trash
+from . import backup, config, downloads, extras, llm, offline, power, projects, prompts, rag, store, study, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
@@ -279,7 +279,10 @@ class AppState:
         self.rec_started = time.time()
         self.paused_at = None
         self.live_t, self.last_live = 0.0, time.time()
-        model_name = self.resolve_model(translate)
+        model_name = chosen = self.resolve_model(translate)
+        switch = self._battery_switch(chosen)
+        if switch and power.on_battery():
+            model_name = switch.current = switch.low
         e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial, on_level=self._on_level)
         self.engine = e
         glossary = self.glossary(module)
@@ -299,7 +302,11 @@ class AppState:
                     self._start_slides(sess, e)
                 if saving:
                     self.hub.publish("toast", level="info", text="On battery, so live typing is gentler. Plug in for faster typing.")
-                if e.model is not None and not s.get("bench_model") and model_name in ("small", "base"):
+                if switch:
+                    if model_name != chosen:
+                        self.hub.publish("toast", level="info", text=f"Battery mode: on battery, so the smaller {model_name} speech model is used. It switches back when you plug in.")
+                    threading.Thread(target=self._watch_power, args=(e, switch), daemon=True).start()
+                if e.model is not None and not s.get("bench_model") and model_name in ("small", "base") and model_name == chosen:
                     self._speed_check(e.model, model_name)
                 self._start_live_speakers(sess, e)
                 self.hub.publish("recording", state="on", id=sess.folder.name, started=self.rec_started)
@@ -309,6 +316,34 @@ class AppState:
                 self.hub.publish("recording", state="error", text=f"Couldn't start: {ex}")
         threading.Thread(target=go, daemon=True).start()
         return sess
+
+    POWER_POLL = 15  # seconds between looks at the charger
+
+    def _battery_switch(self, chosen):
+        """Battery mode (off unless switched on): a PowerSwitch, or None when it doesn't apply or the smaller model isn't downloaded yet."""
+        if not self.settings.get("battery_mode") or power.battery_model(chosen) == chosen:
+            return None
+        low = power.battery_model(chosen)
+        if not offline.speech_ready(low):
+            self.hub.publish("toast", level="info", text=f"Battery mode needs the {low} speech model downloaded first, so it's off for this recording. Settings, Ready for offline? can download it.")
+            return None
+        return power.PowerSwitch(chosen)
+
+    def _watch_power(self, e, switch):
+        """While recording, follow the charger: smaller speech model when unplugged, the chosen one when plugged in."""
+        while not e.stop_flag.wait(self.POWER_POLL):
+            old = switch.current
+            new = switch.update(power.on_battery())
+            if not new:
+                continue
+            try:
+                e.switch_model(new)
+            except Exception as ex:
+                switch.current = old
+                self.hub.publish("toast", level="info", text=f"Battery mode couldn't change the speech model, so it stays as it is. ({str(ex)[:100]})")
+                continue
+            self.hub.publish("toast", level="info", text=f"Unplugged, so the smaller {new} speech model is used to save battery." if new == switch.low
+                             else f"Plugged in, so back to the {new} speech model.")
 
     def _start_slides(self, sess, e):
         from . import slides as sl, windowcap

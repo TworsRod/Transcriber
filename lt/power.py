@@ -21,6 +21,35 @@ def on_battery():
     return False
 
 
+SMALL_MODELS = ("tiny", "base", "small")
+
+
+def battery_model(chosen):
+    """The speech model to use while unplugged: 'small' (or the chosen one if it is already that small)."""
+    return chosen if chosen in SMALL_MODELS else "small"
+
+
+class PowerSwitch:
+    """Decides when to change speech model as the charger goes in or out. It waits for two readings in a row that agree,
+    so a flickering power reading doesn't make the app swap models back and forth."""
+
+    def __init__(self, chosen, current=None):
+        self.chosen, self.low = chosen, battery_model(chosen)
+        self.current, self._seen = current or chosen, None
+
+    def update(self, unplugged):
+        """The model to switch to now, or None to stay as it is."""
+        want = self.low if unplugged else self.chosen
+        if want == self.current:
+            self._seen = None
+            return None
+        if self._seen != want:
+            self._seen = want
+            return None
+        self.current, self._seen = want, None
+        return want
+
+
 def ram_gb():
     """Installed memory in GB (0 if it can't be read)."""
     try:

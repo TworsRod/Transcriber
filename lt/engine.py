@@ -241,6 +241,17 @@ class Engine:
         self.t_start = time.time()
         self.on_status("Listening...")
 
+    def switch_model(self, name):
+        """Change speech model during a recording. The new one is loaded first, so no sentence is lost while it loads."""
+        self.model = load_model(name, self.on_status)
+        import gc
+        gc.collect()
+        try:  # the Mac engine keeps a cache of its own
+            import mlx.core as mx
+            mx.clear_cache()
+        except Exception:
+            pass
+
     def elapsed(self):
         """Seconds of recording so far, not counting time spent paused (matches the saved audio and the line times)."""
         now = self._paused_at if self._paused_at is not None else time.time()
