@@ -881,8 +881,8 @@ function settingsView() {
   <section class="section" data-level="adv"><h2>Accuracy and speed</h2>
     <label class="check"><input type="checkbox" id="tray" ${s.tray !== false ? "checked" : ""}><span>Keep an icon in the corner of the screen<small>Start and stop recording from the Windows tray or Mac menu bar. The app keeps running when you close the window. Takes effect next time you open it.</small></span></label>
     <label class="check"><input type="checkbox" id="battery_saver" ${s.battery_saver !== false ? "checked" : ""}><span>Go easy on the battery<small>When unplugged, live typing updates less often.</small></span></label>
-    <div class="field"><label for="whisper_model">Speech model</label>${sel("whisper_model", [["auto", `Automatic (${st.auto_model})`], ...st.models.map((m) => [m, m])], s.whisper_model)}
-    <span class="hint">Automatic picks one that keeps up on this computer and double-checks its speed after your first recording. Try turbo for more accuracy on a strong computer, or tiny if the text lags.</span></div>
+    <div class="field"><label for="whisper_model">Speech model</label>${sel("whisper_model", [["auto", `Automatic (${st.auto_model})`], ...st.models.map((m) => [m, (st.model_labels || {})[m] || m])], s.whisper_model)}
+    <span class="hint">Automatic picks one that keeps up on this computer and double-checks its speed after your first recording. For accented English (for example lectures abroad) choose turbo: it is the most accurate, but it downloads about 1.6 GB the first time and can lag on an older laptop. If the text lags, pick small or base.</span></div>
   </section>
   <section class="section" data-level="adv"><h2>Test my setup</h2><p>Checks your microphone, computer audio, the notes AI and speed. Speak while it runs.</p>
     <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul></section>

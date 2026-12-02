@@ -18,6 +18,12 @@ from .config import SAMPLE_RATE
 # (they cannot translate; distil-large-v3 is English only).
 WHISPER_MODELS = ["tiny", "base", "small", "turbo", "distil-large-v3", "medium"]
 NO_TRANSLATE_MODELS = {"turbo", "distil-large-v3"}
+# What the Settings list shows. "turbo" is Whisper large-v3-turbo: the best fit for accented English and lectures.
+MODEL_LABELS = {
+    "tiny": "tiny (fastest, least accurate)", "base": "base (fast)", "small": "small (balanced)",
+    "turbo": "turbo (best for accents and lectures, about 1.6 GB, needs a strong computer)",
+    "distil-large-v3": "distil-large-v3 (English only, about 1.5 GB)", "medium": "medium (accurate but slow, about 1.5 GB)",
+}
 LANGUAGES = {
     "Auto-detect": None, "English": "en", "Chinese": "zh", "Malay": "ms",
     "Tamil": "ta", "Japanese": "ja", "Korean": "ko", "French": "fr",

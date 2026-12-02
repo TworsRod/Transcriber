@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.27.0",
+    "items": [
+      "The speech model list in Settings now explains each choice. For lectures with foreign accents, such as in Vietnam, pick turbo: it is the most accurate one. It downloads about 1.6 GB the first time and works best on a stronger computer. The automatic choice is unchanged."
+    ]
+  },
+  {
     "v": "2.26.3",
     "items": [
       "Small tidy-up to how things look. On a phone or a narrow window, the buttons above a note now wrap onto a second line instead of running off the screen, and button labels no longer break in two. The links at the bottom of the note list line up neatly. Error pop-ups are now read out by screen readers straight away, and their text is easier to read in dark mode."

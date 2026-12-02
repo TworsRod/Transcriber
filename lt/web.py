@@ -443,7 +443,7 @@ class Handler(BaseHTTPRequestHandler):
         return {
             "version": config.app_version(), "running_version": config.STARTED_VERSION, "settings": s,
             "whats_new": whats_new(s, config.STARTED_VERSION),
-            "auto_model": eng.auto_model(), "models": eng.WHISPER_MODELS,
+            "auto_model": eng.auto_model(), "models": eng.WHISPER_MODELS, "model_labels": eng.MODEL_LABELS,
             "languages": list(eng.LANGUAGES), "translate_languages": llm.LANGUAGES,
             "recording": a.rec.folder.name if a.rec else None, "starting": a.starting,
             "started": a.rec_started if a.rec else None, "paused": a.paused, "elapsed": a.rec_elapsed() if a.rec else 0,

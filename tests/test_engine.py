@@ -206,3 +206,10 @@ def test_talking_over_the_video_keeps_your_words():
     assert out == "wait can you repeat that"
     assert e.strip_echo("Mic", 10.2, 14.4, "under the old standard operating leases stayed off the balance sheet") == ""
     assert e.strip_echo("Mic", 10.2, 14.4, "can you repeat that") == "can you repeat that"
+
+
+def test_turbo_is_selectable_and_labelled():
+    from lt import engine
+    assert "turbo" in engine.WHISPER_MODELS
+    assert "accents" in engine.MODEL_LABELS["turbo"]
+    assert set(engine.MODEL_LABELS) == set(engine.WHISPER_MODELS)
