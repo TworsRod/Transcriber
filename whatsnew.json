@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.26.3",
+    "items": [
+      "Small tidy-up to how things look. On a phone or a narrow window, the buttons above a note now wrap onto a second line instead of running off the screen, and button labels no longer break in two. The links at the bottom of the note list line up neatly. Error pop-ups are now read out by screen readers straight away, and their text is easier to read in dark mode."
+    ]
+  },
+  {
     "v": "2.26.2",
     "items": [
       "Security tidy-up, nothing changes in how the app looks or works. The speaker-label downloads are now checked against a fingerprint, so a swapped or damaged file is refused. The app's one-time key file is now readable only by your own account. A note address that tries to climb out of the notes folder is refused. Behind the scenes there are also new automatic safety tests."

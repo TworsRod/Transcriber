@@ -56,6 +56,7 @@ async function ensureExtra(f) {
 function toast(text, level = "info", ms = 6000, action = null) {
   const el = document.createElement("div");
   el.className = "toast " + level; el.textContent = text;
+  if (level === "error") el.setAttribute("role", "alert"); // read out straight away
   if (action) { const b = document.createElement("button"); b.type = "button"; b.className = "btn-text"; b.textContent = action.label; b.onclick = () => { el.remove(); action.run(); }; el.appendChild(b); }
   $("#toasts").appendChild(el);
   setTimeout(() => el.remove(), ms);
