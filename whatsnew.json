@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.39.0",
+    "items": [
+      "Live translation for lectures that switch language. Under Settings, Recording, Translate other languages into English as I go. English lines stay exactly as they are; any stretch the app hears in another language, such as Vietnamese, is translated into English and shown with a small globe mark, and hovering over it shows the original words (which are kept in the note). Turbo cannot translate, so a second smaller speech model (small, or medium for better quality) does the translating. It is free and fully offline, uses about 0.5 GB more memory with small, and translated lines appear a little later than English ones. Translations from a small model are rough. Off by default; Ready for offline? checks the translator is downloaded."
+    ]
+  },
+  {
     "v": "2.38.0",
     "items": [
       "Battery mode, off unless you turn it on. Under Settings, Recording, Battery mode: when your laptop is unplugged the app uses the smaller \"small\" speech model, which drains the battery less but is less accurate with accents, and it goes back to your chosen model when you plug in. It waits for the plug state to settle before switching, shows a short message each time, and never downloads anything mid-lecture: if the small model is not downloaded yet it stays off and tells you (Ready for offline? can download it)."

@@ -33,6 +33,11 @@ class Seg:
         self.start, self.end, self.text = float(d["start"]), float(d["end"]), d["text"]
 
 
+class Info:
+    def __init__(self, language):
+        self.language = language
+
+
 class Model:
     """Looks like the normal engine's model: transcribe(audio, ...) -> (segments, info)."""
 
@@ -47,7 +52,7 @@ class Model:
         r = mlx_whisper.transcribe(np.asarray(audio, dtype=np.float32), path_or_hf_repo=self.path, language=language,
                                    task=task, initial_prompt=initial_prompt or None, verbose=None,
                                    condition_on_previous_text=condition_on_previous_text, **kw)
-        return iter([Seg(s) for s in r["segments"]]), None
+        return iter([Seg(s) for s in r["segments"]]), Info(r.get("language"))
 
 
 def _fetch(name, mb, find_local_only=False):

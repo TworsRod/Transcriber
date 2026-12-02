@@ -122,9 +122,10 @@ class Session:
             if self._dirty:
                 self.save()
 
-    def add_segment(self, t0, t1, text, source=""):
+    def add_segment(self, t0, t1, text, source="", **extra):
         with self._lock:
             seg = {"t0": round(float(t0), 2), "t1": round(float(t1), 2), "text": text, "source": source, "speaker": (self.meta.get("source_names") or {}).get(source, "")}
+            seg.update(extra)  # e.g. orig and lang for a line that was translated as it was heard
             keys = [s["t0"] for s in self.segments]
             idx = bisect.bisect_right(keys, seg["t0"])
             self.segments.insert(idx, seg)

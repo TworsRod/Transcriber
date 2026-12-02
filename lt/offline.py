@@ -44,6 +44,10 @@ def speech_names(s):
         low = power.battery_model(main)
         if low != main:
             out.append((low, " (for when unplugged)"))
+    if s.get("live_translate") and not s.get("translate_to_en") and main in engine.NO_TRANSLATE_MODELS:
+        name = s.get("translate_model") or "small"
+        if name not in engine.NO_TRANSLATE_MODELS and name not in [n for n, _ in out]:
+            out.append((name, " (translates other languages)"))
     return out
 
 

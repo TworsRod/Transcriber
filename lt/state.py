@@ -287,6 +287,8 @@ class AppState:
         self.engine = e
         glossary = self.glossary(module)
         e.reduce_noise = bool(s.get("reduce_noise"))
+        e.live_translate = bool(s.get("live_translate")) and not translate  # "translate everything" already covers it
+        e.translator_name = s.get("translate_model") or "small"
         e.fix = lambda t: projects.Project(sess.meta.get("module", "")).fix(t)
         saving = bool(s.get("battery_saver", True)) and power.on_battery()
         if saving:

@@ -28,6 +28,8 @@ DEFAULT_SETTINGS = {
     "module": "",
     "glossary": "",
     "translate_to_en": False,
+    "live_translate": False,
+    "translate_model": "small",
     "live_typing": True,
     "live_speakers": False,
     "auto_separate": False,
@@ -61,7 +63,7 @@ DEFAULT_SETTINGS = {
 
 # Things that belong to one computer (its devices, graphics card, installed models, folders, screen). Everything else is shared.
 DEVICE_KEYS = {"whisper_model", "notes_model", "use_gpu", "fast_mac", "bench_model", "gpu_libs_installed", "backup_dir", "use_computer", "use_mic",
-               "tray", "battery_saver", "battery_mode", "capture_slides", "reduce_noise", "live_typing", "live_speakers", "auto_separate", "ui_text", "ui_contrast",
+               "tray", "battery_saver", "battery_mode", "translate_model", "capture_slides", "reduce_noise", "live_typing", "live_speakers", "auto_separate", "ui_text", "ui_contrast",
                "ui_theme", "onboarded", "seen_version", "selfcheck_at"}
 _machine = []
 

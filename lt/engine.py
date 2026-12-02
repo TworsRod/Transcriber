@@ -88,10 +88,35 @@ def load_model(name, progress=lambda m: None):
         return _model_cache["model"]
 
 
+_tr_cache = {"name": None, "model": None}
+
+
+def load_translator(name, progress=lambda m: None):
+    """A second, smaller speech model that can translate (turbo can't), kept beside the main one while recording.
+    shortcut: it always runs on the processor or the Mac engine, never the graphics card; fine for small/medium, upgrade if it ever lags."""
+    with _model_lock:
+        if _tr_cache["name"] == name and _tr_cache["model"] is not None:
+            return _tr_cache["model"]
+        progress(f"Getting the translator ready ({name})... the first time it downloads.")
+        _tr_cache["model"] = None
+        from . import macfast
+        m = macfast.load(name, MODEL_MB.get(name, 500), progress)
+        if m is None:
+            from faster_whisper import WhisperModel
+            opts = dict(device="cpu", compute_type="int8", cpu_threads=min(8, os.cpu_count() or 4))
+            try:
+                m = WhisperModel(name, local_files_only=True, **opts)
+            except Exception:
+                m = _download_model(name, opts)
+        _tr_cache.update(name=name, model=m)
+        return m
+
+
 def reset_model():
     """Forget the loaded speech model, so the next load picks the right device (card or processor)."""
     with _model_lock:
         _model_cache["model"], _model_cache["name"] = None, None
+        _tr_cache.update(model=None, name=None)
         import gc
         gc.collect()
         try:  # the Mac engine keeps a cache of its own
@@ -106,6 +131,7 @@ def unload_if_idle(minutes=15):
     with _model_lock:
         if _model_cache["model"] is not None and time.time() - _model_cache["used"] > minutes * 60:
             _model_cache["model"], _model_cache["name"] = None, None
+            _tr_cache.update(model=None, name=None)
             import gc
             gc.collect()
             return True
@@ -211,6 +237,9 @@ class Engine:
         self.parts = {}
         self.aec = {}              # microphone label -> EchoCanceller (only when computer audio is recorded too)
         self.reduce_noise = False
+        self.live_translate = False    # lectures that switch language: lines heard in another language are translated into English
+        self.translator_name = "small"
+        self.translator = None
         self.fix = lambda text: text   # learned corrections, set by the app
 
     def start(self, sources, model_name, language, translate, glossary="", partials=True):
@@ -219,6 +248,10 @@ class Engine:
         self.model = load_model(model_name, self.on_status)
         if self.stop_flag.is_set():  # Stop was pressed while the model was loading
             return
+        if self.live_translate:
+            self._get_translator(resolve_model(model_name))
+            if self.stop_flag.is_set():
+                return
         self.language, self.translate = language, translate
         self.glossary = glossary.strip()
         self.partials = bool(partials and self.on_partial)
@@ -241,9 +274,23 @@ class Engine:
         self.t_start = time.time()
         self.on_status("Listening...")
 
+    def _get_translator(self, main_name):
+        """The model that translates other languages into English. The main model does it itself when it can (turbo and distil can't)."""
+        try:
+            if main_name not in NO_TRANSLATE_MODELS:
+                self.translator = self.model
+            else:
+                name = self.translator_name if self.translator_name not in NO_TRANSLATE_MODELS else "small"
+                self.translator = load_translator(name, self.on_status)
+        except Exception as ex:
+            self.live_translate, self.translator = False, None
+            self.on_status(f"Live translation couldn't start, so lines are kept in the language spoken. ({str(ex)[:100]})")
+
     def switch_model(self, name):
         """Change speech model during a recording. The new one is loaded first, so no sentence is lost while it loads."""
         self.model = load_model(name, self.on_status)
+        if self.live_translate:
+            self._get_translator(name)
         import gc
         gc.collect()
         try:  # the Mac engine keeps a cache of its own
@@ -441,7 +488,7 @@ class Engine:
     def _do_partial(self, label, start, chunk):
         t0 = time.time()
         segments, _ = self.model.transcribe(
-            prepare_chunk(chunk, self.reduce_noise), language=self.language,
+            prepare_chunk(chunk, self.reduce_noise), language=None if self.live_translate else self.language,
             task="translate" if self.translate else "transcribe",
             vad_filter=True, beam_size=1, initial_prompt=self._prompt(label),
             condition_on_previous_text=False, without_timestamps=True, temperature=0.0)
@@ -459,6 +506,16 @@ class Engine:
             stale = start < self.final_end.get(label, 0.0) - 0.01
         if not stale and self.on_partial:
             self.on_partial(label, text)
+
+    def _translate(self, chunk, lang, beam):
+        """English for a stretch heard in another language, or '' if that didn't work (the line is then kept as heard)."""
+        try:
+            segs, _ = self.translator.transcribe(prepare_chunk(chunk, self.reduce_noise), language=lang, task="translate", vad_filter=True,
+                                                 beam_size=beam, initial_prompt=self.glossary or None, condition_on_previous_text=False)
+            return " ".join(s.text.strip() for s in segs).strip()
+        except Exception as e:
+            self.on_status(f"Translation problem: {e}")
+            return ""
 
     def _transcribe_loop(self):
         held = []  # (ready time, chunk): microphone chunks waiting out ECHO_HOLD
@@ -487,20 +544,27 @@ class Engine:
                 chunk = prepare_chunk(chunk, self.reduce_noise)
                 # if the computer falls behind, listen a little less carefully until it catches up
                 beam = 5 if self.chunks.qsize() < 2 else 1
-                segments, _ = self.model.transcribe(
-                    chunk, language=self.language,
+                segments, info = self.model.transcribe(
+                    chunk, language=None if self.live_translate else self.language,  # None: it works out the language of each stretch
                     task="translate" if self.translate else "transcribe",
                     vad_filter=True, beam_size=beam, initial_prompt=self._prompt(label),
                     condition_on_previous_text=False)
-                text = self.fix(" ".join(s.text.strip() for s in segments).strip())
+                text = " ".join(s.text.strip() for s in segments).strip()
+                extra, heard = {}, text
+                lang = getattr(info, "language", None) if self.live_translate and text else None
+                if lang and lang != "en" and self.translator is not None:
+                    english = self._translate(chunk, lang, beam)
+                    if english:
+                        text, extra = english, {"orig": heard, "lang": lang}
+                text = self.fix(text)
                 end = start + len(chunk) / SAMPLE_RATE
                 if text:
                     text = self.strip_echo(label, start, end, text)  # the microphone heard the speakers: those words are already there from the other source
                     if not text:
                         continue
                 if text:
-                    self.last_text[label] = text[-200:]
-                    idx = self.session.add_segment(start, end, text, source=label)
+                    self.last_text[label] = heard[-200:] if extra else text[-200:]  # what was said, in the language it was said in
+                    idx = self.session.add_segment(start, end, text, source=label, **extra)
                     self.on_segment(idx, self.session.segments[idx])
                     if self.on_audio:
                         self.on_audio(chunk, label, start)
