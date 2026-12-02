@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import slides as slides_mod
-from . import backup, config, downloads, exporters, extras, factcheck, index, llm, maintenance, projects, store, trash
+from . import backup, config, downloads, exporters, extras, factcheck, index, llm, maintenance, projects, store, study, trash
 from .state import changelog, whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
 
 
@@ -609,6 +609,16 @@ class Handler(BaseHTTPRequestHandler):
             if not items:
                 raise ApiError("No tasks with a clear date were found in these notes.")
             return self._send(200, exporters.to_ics(items, s.folder.name).encode("utf-8"), "text/calendar; charset=utf-8")
+        if rest == ["study"] and m == "GET":
+            return self._json(study.load(s))
+        if rest == ["study"] and m == "POST":
+            return self._json(self.app.make_study(sid, self._body_json().get("kind", "")))
+        if rest == ["study.csv"] and m == "GET":
+            d = study.load(s)
+            if not (d["cards"] or d["questions"]):
+                raise ApiError("Make some flashcards or practice questions first.")
+            return self._send(200, study.to_csv(d).encode("utf-8"), "text/csv; charset=utf-8",
+                              {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(exporters.default_filename(s, '_flashcards.csv'))}"})
         if rest == ["make-notes"] and m == "POST":
             return self._json(a.make_notes(sid))
         if rest == ["translate"] and m == "POST":

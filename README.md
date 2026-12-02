@@ -12,6 +12,7 @@ Free, private, works offline. Nothing leaves your computer and nothing needs a s
 - AI notes (summary, key points, definitions, examples, action items), plus optional live notes while you record
 - Export to Word, PDF or Markdown (Notion imports Markdown)
 - Translate notes/transcripts into other languages
+- Revision tools: flashcards and practice questions made from a note, with an Anki export
 - Speaker labels ("Speaker 1/2...", renameable), worked out offline from the saved audio
 - "Ask your lectures": ask a question and get an answer from your own transcripts
 - One-click updates from inside the app

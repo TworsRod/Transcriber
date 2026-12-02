@@ -76,6 +76,10 @@ class Dev:
 def fake_generate(model, prompt, timeout=0, on_token=None, max_tokens=None, should_cancel=None):
     if "Question:" in prompt:
         text = "Lessees recognise a right-of-use asset and a lease liability for almost every lease [1]."
+    elif "revision flashcards" in prompt:
+        text = "Q: What does a lessee record at the start of a lease?\nA: A right-of-use asset and a lease liability.\n\nQ: How is the liability measured?\nA: The present value of the remaining lease payments."
+    elif "practice questions" in prompt:
+        text = "Q: A lessee signs a 3-year lease. What does it record on day one?\nA: A right-of-use asset and a lease liability, both at the present value of the payments."
     elif "Translate the following" in prompt:
         text = "## 摘要\n本讲介绍了 **IFRS 16**。"
     elif "JSON list" in prompt:

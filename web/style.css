@@ -223,6 +223,11 @@ details { border: 1px solid var(--line); border-radius: var(--r); background: va
 details + details { margin-top: 8px; }
 summary { cursor: pointer; font-weight: 600; }
 .module { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 16px; display: grid; gap: 12px; margin-bottom: 12px; }
+.cards { list-style: none; margin: 8px 0 0; padding: 0; }
+.cards li { margin-bottom: 6px; }
+.cards summary { cursor: pointer; }
+.cards p { margin: 0 0 10px; padding-left: 1.1em; color: var(--muted); white-space: pre-wrap; }
+.section h3 { font-size: .95rem; margin-top: 8px; }
 .files { list-style: none; margin: 0; padding: 0; }
 .files li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .drop { border: 1px dashed var(--muted); border-radius: var(--r); padding: 16px; color: var(--muted); text-align: center; }

@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.30.0",
+    "items": [
+      "New revision tools. Open any note, press More, then Flashcards and questions. The app reads your notes and makes flashcards (a question on the front, the answer on the back) and exam-style practice questions with model answers, all on your computer. Tap a card to reveal its answer. Press Export for Anki to save them as a file you can import into Anki (File, Import). Needs the AI helper (Ollama) running, like writing notes does."
+    ]
+  },
+  {
     "v": "2.29.0",
     "items": [
       "Much faster live typing on a Mac with an Apple chip (M1 or newer). The app now uses a quicker speech engine made for those Macs. It runs the very same Whisper models, so accuracy is unchanged: turbo is just as accurate, only quicker. The first recording downloads a small extra part, with the usual download pop-up, and after that it is automatic. On an older Intel Mac, on Windows, or if anything goes wrong, the app quietly keeps using the standard engine. You can switch it off in Settings under Accuracy and speed > Mac speech engine."

@@ -159,7 +159,7 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-dl-x]"); if (!b) return;
   delete S.downloads[b.dataset.dlX]; paintDownloads(); api(`/api/downloads/${encodeURIComponent(b.dataset.dlX)}/dismiss`, { body: {} }).catch(() => {});
 });
-const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
+const JOB_LABEL = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {
   const el = $("#running"); if (!el) return;
@@ -558,6 +558,7 @@ function menuHtml() {
     <hr><label class="check" style="padding:6px 10px"><input type="checkbox" id="inc" ${N.noTranscript ? "" : "checked"}><span>Include the transcript</span></label></div>`;
   return `<div class="menu" role="menu" id="menu">
     <button role="menuitem" data-p="translate" type="button">Translate</button>
+    ${d.segments.length ? `<button role="menuitem" data-p="study" type="button">Flashcards and questions</button>` : ""}
     ${d.segments.length ? `<button role="menuitem" data-p="factcheck" type="button">Check against slides</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="polish" type="button">Improve transcript</button>` : ""}
     ${d.has_audio ? `<button role="menuitem" data-p="speakers" type="button">Label speakers</button>` : ""}
@@ -614,6 +615,20 @@ function paintPanel() {
     api(`/api/session/${encodeURIComponent(N.id)}/versions`).then((r) => {
       $("#vers").innerHTML = r.versions.length ? r.versions.map((v) => `<li><span>${esc(when(v.when, true))}: ${esc(v.preview)}...</span><button class="btn-text" data-v="${v.id}" type="button">Restore</button></li>`).join("") : `<li class="hint">No earlier versions yet. One is kept each time notes are rewritten.</li>`;
       document.querySelectorAll("[data-v]").forEach((b) => b.onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/restore`, { body: { id: b.dataset.v } }); toast("Restored. The version you replaced is in the history too."); N.panel = null; await reloadNote(); paintAll(); } catch (e) { fail(e); } });
+    }).catch(fail);
+  } else if (N.panel === "study") {
+    const base = `/api/session/${encodeURIComponent(N.id)}/study`;
+    el.innerHTML = `<div class="section"><h2>Flashcards and practice questions</h2>
+      <div class="row"><button class="btn btn-primary" id="mk-cards" type="button">Make flashcards</button><button class="btn" id="mk-qs" type="button">Make practice questions</button><a class="btn" id="anki" href="${base}.csv" download hidden>Export for Anki</a><button class="btn-text quiet" id="no" type="button">Close</button></div>
+      <span class="hint">Made from the notes, or from the transcript if there are no notes yet. Needs the AI helper (Ollama) running. Making them again replaces the last set. To use them in Anki: File, Import, then choose the exported file.</span><div id="study-out"></div></div>`;
+    const make = (kind) => api(base, { body: { kind } }).then(() => toast("Making them now. They appear here when they are ready.", "info", 4000)).catch(fail);
+    $("#mk-cards").onclick = () => make("cards"); $("#mk-qs").onclick = () => make("questions");
+    api(base).then((r) => {
+      const list = (title, items) => items.length ? `<h3>${title} (${items.length})</h3><ul class="cards">${items.map((c) => `<li><details><summary>${esc(c.q)}</summary><p>${esc(c.a)}</p></details></li>`).join("")}</ul>` : "";
+      $("#study-out").innerHTML = list("Flashcards", r.cards) + list("Practice questions", r.questions);
+      $("#anki").hidden = !(r.cards.length || r.questions.length);
+      if (r.cards.length) $("#mk-cards").textContent = "Make flashcards again";
+      if (r.questions.length) $("#mk-qs").textContent = "Make questions again";
     }).catch(fail);
   } else if (N.panel === "factcheck") {
     el.innerHTML = `<div class="section"><h2>Check against slides</h2><ul class="files" id="fc"><li class="hint">Checking...</li></ul><button class="btn-text quiet" id="no" type="button">Close</button></div>`;

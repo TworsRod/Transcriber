@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 
-from . import backup, config, downloads, extras, llm, projects, rag, store, trash
+from . import backup, config, downloads, extras, llm, projects, rag, store, study, trash
 
 WEB_DIR = config.APP_DIR / "web"
 MAX_JSON = 2_000_000
@@ -130,7 +130,7 @@ class AppState:
 
     # ---- background jobs (notes, translate, import...)
     # Heavy jobs use the speech model and the processor; AI jobs use Ollama. Each kind takes turns so the computer isn't swamped.
-    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "separate": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai"}
+    JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "separate": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai", "study": "ai"}
     CANCELLABLE = {"import"}
 
     def start_job(self, kind, sid, fn):
@@ -588,6 +588,24 @@ class AppState:
                 raise RuntimeError("I couldn't find clear chapters in this one. It may be too short.")
             return len(chapters)
         return self.start_job("chapters", sid, fn)
+
+    def make_study(self, sid, kind):
+        sess = self.session(sid)
+        if kind not in study.KINDS:
+            raise ApiError("Choose flashcards or practice questions.")
+        source = sess.read_text("notes.md").strip() or sess.plain_text(with_time=False)
+        if len(source.split()) < llm.MIN_NOTES_WORDS:
+            raise ApiError("There isn't enough in this note to make revision material from yet.")
+        model = self.notes_model()
+
+        def fn(progress):
+            llm.check_model(model)
+            cards = study.make(kind, source, model, progress)
+            if not cards:
+                raise RuntimeError("The AI didn't give back anything usable. Try again, or try a bigger AI model in Settings.")
+            study.save(sess, kind, cards)
+            return len(cards)
+        return self.start_job("study", sid, fn)
 
     def translate(self, sid, language):
         sess = self.session(sid)
