@@ -619,7 +619,7 @@ class Handler(BaseHTTPRequestHandler):
             proj = projects.Project(s.meta.get("module", ""))
             from .importer import repolish
             return self._json(a.start_job("polish", sid, lambda progress: repolish(
-                s, model, lang, glossary, progress, fix=proj.fix, reduce_noise=bool(a.settings.get("reduce_noise")))))
+                s, model, lang, glossary, progress, fix=proj.fix, reduce_noise=bool(a.settings.get("reduce_noise")), slides=proj.slides_for_fix())))
         if rest == ["versions"] and m == "GET":
             return self._json({"versions": s.versions()})
         if rest == ["restore"] and m == "POST":

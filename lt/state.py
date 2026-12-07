@@ -584,7 +584,7 @@ class AppState:
 
         def fn(progress):
             try:
-                repolish(sess, model, lang, glossary, progress, fix=proj.fix, reduce_noise=bool(self.settings.get("reduce_noise")))
+                repolish(sess, model, lang, glossary, progress, fix=proj.fix, reduce_noise=bool(self.settings.get("reduce_noise")), slides=proj.slides_for_fix())
             except Exception as ex:  # the live transcript is still there, so carry on to the notes
                 self.hub.publish("toast", level="info", text=f"The extra improving pass didn't finish ({ex}). Your live transcript was kept.")
             self.hub.publish("sessions")

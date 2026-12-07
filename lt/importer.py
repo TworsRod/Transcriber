@@ -53,7 +53,7 @@ def _windows(samples, piece=180, look=15):
     return out + [(a, n)]
 
 
-def repolish(session, model_name, language, glossary, progress, fix=lambda t: t, reduce_noise=False):
+def repolish(session, model_name, language, glossary, progress, fix=lambda t: t, reduce_noise=False, slides=None):
     """Re-transcribe the saved audio with a (usually bigger) model and replace the transcript.
     The old transcript is kept as segments_before_polish.json. Returns the number of lines."""
     import json
@@ -77,10 +77,15 @@ def repolish(session, model_name, language, glossary, progress, fix=lambda t: t,
         progress(f"Improving the transcript... {int(100 * min(end / duration, 1))}%")
     if not new:
         raise ValueError("The better pass heard nothing, so the original transcript was kept.")
+    swaps = []
+    if slides:  # module slides + ignored words: fix clear slide-term mis-hearings (the old transcript is kept below)
+        from . import factcheck
+        swaps = factcheck.auto_apply(new, *slides)
     (session.folder / "segments_before_polish.json").write_text(json.dumps(session.segments, ensure_ascii=False), encoding="utf-8")
     with session._lock:
         session.segments = new
         session.meta["multi_source"] = False
         session.meta["polished_with"] = model_name
+        session.meta["slide_fixes"] = [{"heard": a, "now": b, "lines": n} for a, b, n in swaps]
     session.save()
     return len(new)

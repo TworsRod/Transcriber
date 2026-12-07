@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.43.0",
+    "items": [
+      "Improve transcript now fixes slide terms by itself. If the note is in a module with slides and a word is clearly a mis-hearing of a slide term (for example deprecation for depreciation), it is swapped automatically, with no approval needed. Only close matches are changed, and the old transcript is still kept under Versions. Words you marked It's right are left alone."
+    ]
+  },
+  {
     "v": "2.42.3",
     "items": [
       "Fixed: v2.42.2 left the page blank apart from the sidebar. A leftover line broke the app's script. This version repairs it."

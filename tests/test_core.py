@@ -490,7 +490,11 @@ def test_slide_notes_outline_and_factcheck(tmp_path):
     assert [(i["word"], i["suggestion"]) for i in items] == [("deprecation", "depreciation")]  # spelling variants and plurals are left alone
     assert items[0]["count"] == 2 and items[0]["where"] == "slide 3"
     assert factcheck.find(segs, pages, ignored=["Deprecation"]) == []
-    assert factcheck.apply(segs, "deprecation", "depreciation") == 2
+    got = factcheck.auto_apply(segs, pages)  # the automatic version used by Improve transcript
+    assert got == [("deprecation", "depreciation", 2)] and "deprecation" not in segs[1]["text"].lower()
+    segs2 = [{"text": "The deprecation charge.", "t0": 0, "t1": 1}]
+    assert factcheck.auto_apply(segs2, pages, ignored=["deprecation"]) == [] and "deprecation" in segs2[0]["text"]
+    assert factcheck.apply(segs2, "deprecation", "depreciation") == 1
     assert "Depreciation" not in segs[0]["text"] and "depreciation charge" in segs[0]["text"]
 
 

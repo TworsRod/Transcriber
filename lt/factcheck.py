@@ -80,6 +80,20 @@ def apply(segments, word, suggestion):
     return changed
 
 
+AUTO_SCORE = 0.88  # stricter than the manual check, so ordinary words don't get swapped for slide terms
+
+
+def auto_apply(segments, pages, ignored=()):
+    """Swap clear mis-hearings of slide terms without asking. Returns [(heard, slide term, lines changed)]."""
+    done = []
+    for e in find(segments, pages, ignored):
+        if e["score"] >= AUTO_SCORE:
+            n = apply(segments, e["word"], e["suggestion"])
+            if n:
+                done.append((e["word"], e["suggestion"], n))
+    return done
+
+
 def load_ignored(folder):
     f = folder / "factcheck_ignored.json"
     try:

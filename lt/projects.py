@@ -245,6 +245,12 @@ class Project:
             self.set_terms(self.terms + [r for r in found.values() if r.lower() not in have])
         return found
 
+    def slides_for_fix(self):
+        """(slide pages, ignored words) for the automatic slide-term fix, or None without slides."""
+        from . import factcheck
+        pages = self.pages() if self.exists else []
+        return (pages, factcheck.load_ignored(self.folder)) if pages else None
+
     def fix(self, text):
         """Apply remembered corrections to fresh transcript text."""
         for wrong, right in self.corrections.items():
