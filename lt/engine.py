@@ -6,6 +6,7 @@ import re
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -189,6 +190,12 @@ def prepare_chunk(chunk, reduce_noise=False):
     if 0.005 < peak < 0.5:
         chunk = chunk * min(0.7 / peak, 12.0)
     return chunk
+
+
+def is_loop(text):
+    """True for Whisper's stuck-record glitch ("in a, in a, in a, ..."): a long line that squashes down to almost nothing."""
+    b = text.encode()
+    return len(text.split()) >= 12 and len(b) / max(1, len(zlib.compress(b))) > 2.4
 
 
 def _norm(t):
@@ -493,6 +500,9 @@ class Engine:
             vad_filter=True, beam_size=1, initial_prompt=self._prompt(label),
             condition_on_previous_text=False, without_timestamps=True, temperature=0.0)
         text = " ".join(s.text.strip() for s in segments).strip()
+        if is_loop(text):
+            text = ""
+            self.last_text.pop(label, None)
         took = time.time() - t0
         # back off when slow, so live typing never starves the real transcription
         self.partial_gap = min(4.0, max(self.min_gap, took * 1.5))
@@ -550,6 +560,9 @@ class Engine:
                     vad_filter=True, beam_size=beam, initial_prompt=self._prompt(label),
                     condition_on_previous_text=False)
                 text = " ".join(s.text.strip() for s in segments).strip()
+                if is_loop(text):  # stuck on one phrase: throw it away and forget it, or it gets fed back in as the next hint
+                    self.last_text.pop(label, None)
+                    text = ""
                 extra, heard = {}, text
                 lang = getattr(info, "language", None) if self.live_translate and text else None
                 if lang and lang != "en" and self.translator is not None:

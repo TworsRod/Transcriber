@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.40.2",
+    "items": [
+      "Fixed the transcript filling with \"in a, in a, in a...\". If the speech engine gets stuck repeating one phrase, the app now throws that stretch away and forgets it, so it can't snowball into the next lines."
+    ]
+  },
+  {
     "v": "2.40.1",
     "items": [
       "Updating is more reliable on Windows. The app now uses Windows' own list of trusted certificates and retries a few times, so the occasional \"certificate verify failed\" error should stop. If it still can't connect, it now says so in plain words."

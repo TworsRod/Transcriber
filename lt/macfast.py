@@ -51,7 +51,8 @@ class Model:
         kw = {} if temperature is None else {"temperature": temperature}
         r = mlx_whisper.transcribe(np.asarray(audio, dtype=np.float32), path_or_hf_repo=self.path, language=language,
                                    task=task, initial_prompt=initial_prompt or None, verbose=None,
-                                   condition_on_previous_text=condition_on_previous_text, **kw)
+                                   condition_on_previous_text=condition_on_previous_text,
+                                   compression_ratio_threshold=2.4, no_speech_threshold=0.6, logprob_threshold=-1.0, **kw)
         return iter([Seg(s) for s in r["segments"]]), Info(r.get("language"))
 
 

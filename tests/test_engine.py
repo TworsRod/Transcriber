@@ -259,3 +259,9 @@ def test_low_memory_mac_keeps_speech_model_and_notes_ai_apart(tmp_path, monkeypa
     assert power.low_memory()
     monkeypatch.setattr(power, "_ram", {"gb": 16})
     assert not power.low_memory()
+
+
+def test_is_loop():
+    assert engine.is_loop(" ".join(["in a,"] * 40))
+    assert not engine.is_loop("So the effective interest rate method spreads the discount over the life of the bond, which is why interest expense rises each year.")
+    assert not engine.is_loop("yes yes yes")
