@@ -3,7 +3,7 @@ from pathlib import Path
 
 from . import audio
 from .config import SAMPLE_RATE
-from .engine import is_loop, load_model
+from .engine import clean_text, load_model
 
 
 def import_file(path, session, model_name, language, translate, glossary, progress, should_cancel=lambda: False):
@@ -57,8 +57,8 @@ def repolish(session, model_name, language, glossary, progress, fix=lambda t: t,
                                    initial_prompt=glossary.strip() or None, condition_on_previous_text=False)
     new = []
     for seg in segments:
-        text = fix(seg.text.strip())
-        if text and not is_loop(text):
+        text = clean_text(fix(seg.text.strip()))
+        if text:
             new.append({"t0": round(seg.start, 2), "t1": round(seg.end, 2), "text": text, "source": "", "speaker": ""})
         progress(f"Improving the transcript... {int(100 * min(seg.end / duration, 1))}%")
     if not new:

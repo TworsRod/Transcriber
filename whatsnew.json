@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.40.4",
+    "items": [
+      "Stuck-phrase loops are now cut out of a line instead of throwing the whole line away, so real speech next to a glitch is kept. Lines Whisper makes up from silence (like \"Thank you for watching\") are dropped too."
+    ]
+  },
+  {
     "v": "2.40.3",
     "items": [
       "\"Improve transcript\" and importing a file no longer let one glitch carry into the next lines, and they skip any stuck \"in a, in a...\" stretch. Use Improve transcript on a recording that already has loops to repair it."

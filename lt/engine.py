@@ -198,6 +198,42 @@ def is_loop(text):
     return len(text.split()) >= 12 and len(b) / max(1, len(zlib.compress(b))) > 2.4
 
 
+# lines Whisper invents out of silence (it learnt them from video subtitles); only dropped when they are the whole line
+SILENCE_GHOSTS = {"thank you for watching", "thanks for watching", "please subscribe", "like and subscribe", "subscribe to my channel"}
+
+
+def trim_loops(text):
+    """Cut a repeated phrase (1 to 6 words) out of a line. 8 or more repeats in a row is a glitch, so all of it goes;
+    fewer could be someone stressing a point, so one copy stays. Real words around it are kept."""
+    words = text.split()
+    key = [re.sub(r"\W+", "", w.lower()) for w in words]
+    out, i = [], 0
+    while i < len(words):
+        for n in range(1, 7):
+            need = 6 if n == 1 else 4  # one word said 4 or 5 times can be real ("no, no, no, no")
+            if i + need * n > len(words):
+                continue
+            reps = 1
+            while i + (reps + 1) * n <= len(words) and key[i + reps * n:i + (reps + 1) * n] == key[i:i + n]:
+                reps += 1
+            if reps >= need and any(key[i:i + n]):
+                out += [] if reps >= 8 else words[i:i + n]
+                i += reps * n
+                break
+        else:
+            out.append(words[i])
+            i += 1
+    return " ".join(out)
+
+
+def clean_text(text):
+    """Remove glitch loops. Returns '' when nothing real is left."""
+    text = trim_loops(text)
+    if is_loop(text) or not re.search(r"\w", text) or re.sub(r"[^\w ]", "", text.lower()).strip() in SILENCE_GHOSTS:
+        return ""
+    return text
+
+
 def _norm(t):
     return " ".join(re.findall(r"[a-z0-9']+", t.lower()))
 
@@ -500,8 +536,8 @@ class Engine:
             vad_filter=True, beam_size=1, initial_prompt=self._prompt(label),
             condition_on_previous_text=False, without_timestamps=True, temperature=0.0)
         text = " ".join(s.text.strip() for s in segments).strip()
-        if is_loop(text):
-            text = ""
+        if text and clean_text(text) != text:
+            text = clean_text(text)
             self.last_text.pop(label, None)
         took = time.time() - t0
         # back off when slow, so live typing never starves the real transcription
@@ -560,9 +596,9 @@ class Engine:
                     vad_filter=True, beam_size=beam, initial_prompt=self._prompt(label),
                     condition_on_previous_text=False)
                 text = " ".join(s.text.strip() for s in segments).strip()
-                if is_loop(text):  # stuck on one phrase: throw it away and forget it, or it gets fed back in as the next hint
+                if text and clean_text(text) != text:  # stuck on a phrase: cut it and forget the hint, or it gets fed back in
                     self.last_text.pop(label, None)
-                    text = ""
+                    text = clean_text(text)
                 extra, heard = {}, text
                 lang = getattr(info, "language", None) if self.live_translate and text else None
                 if lang and lang != "en" and self.translator is not None:

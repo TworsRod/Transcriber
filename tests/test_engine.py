@@ -265,3 +265,15 @@ def test_is_loop():
     assert engine.is_loop(" ".join(["in a,"] * 40))
     assert not engine.is_loop("So the effective interest rate method spreads the discount over the life of the bond, which is why interest expense rises each year.")
     assert not engine.is_loop("yes yes yes")
+
+
+def test_clean_text():
+    real = "So the effective interest rate method spreads the discount over the life of the bond."
+    loop = " ".join(["in a,"] * 40)
+    assert engine.clean_text(loop) == "" and engine.clean_text(real + " " + loop) == real and engine.clean_text(loop + " " + real) == real
+    assert engine.clean_text("Thank you for watching.") == "" and engine.clean_text("...... ......") == ""
+    assert engine.clean_text("No, no, no, no, no, that's wrong.") == "No, no, no, no, no, that's wrong."
+    assert engine.clean_text("One, two, three, four, five, six.") == "One, two, three, four, five, six."
+    assert engine.clean_text("Okay so, " + " ".join(["in a,"] * 10) + " then it matures.") == "Okay so, then it matures."
+    assert engine.clean_text(" ".join(["Cảm ơn các bạn."] * 12)) == ""
+    assert engine.clean_text("") == ""
