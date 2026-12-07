@@ -72,7 +72,7 @@ def test_engine_two_sources(tmp_path, monkeypatch):
 def test_import(tmp_path, monkeypatch):
     class M(FakeModel):
         def transcribe(self, data, **kw):
-            assert kw["condition_on_previous_text"] is True
+            assert kw["condition_on_previous_text"] is False
             return iter([FakeSeg("one", 0, 2), FakeSeg("two", 2, 4)]), None
     monkeypatch.setattr(importer, "load_model", lambda name, progress=None: M())
     src = tmp_path / "lecture.wav"
