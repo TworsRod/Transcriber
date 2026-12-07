@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.41.1",
+    "items": [
+      "The computer no longer goes to sleep by itself while you're recording or while the app is improving a transcript or writing notes. Closing a laptop lid still puts it to sleep, so leave the lid open (and plugged in) for long jobs."
+    ]
+  },
+  {
     "v": "2.41.0",
     "items": [
       "New Accent choice: Vietnamese-accented English. It tells the speech model what to expect. It applies from your next recording.",

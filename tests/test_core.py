@@ -855,3 +855,16 @@ def test_separate_session_adds_lines_under_the_right_speakers(tmp_path, monkeypa
     assert len(s.segments) == 2 + added
     again = separate.separate_session(s, "small", "en", "", P())
     assert len([g for g in s.segments if g.get("separated")]) == again  # a second run replaces, never piles up
+
+
+def test_keep_awake_counts_and_never_raises(monkeypatch):
+    from lt import power
+    k = power.KeepAwake()
+    started = []
+    monkeypatch.setattr(k, "_start", lambda: started.append(1))
+    monkeypatch.setattr(k, "_end", lambda: started.append(0))
+    with k:
+        with k:
+            assert k.n == 2
+    assert started == [1, 0] and k.n == 0
+    power.KeepAwake().__enter__().__exit__(None, None, None)  # the real thing, whatever this computer is

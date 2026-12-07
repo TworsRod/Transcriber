@@ -91,3 +91,56 @@ def recommended_notes_model(gb=None):
     if gb >= 16:
         return "qwen2.5:7b"
     return "llama3.2:3b"
+
+
+class KeepAwake:
+    """Stops the computer going to sleep by itself while the app is busy. Counts users, so two jobs at once are fine.
+    shortcut: closing a laptop's lid still sleeps it (macOS and Windows both insist), so this only covers the idle timer."""
+    def __init__(self):
+        import threading
+        self.lock, self.n, self.proc, self.stop = threading.Lock(), 0, None, None
+
+    def __enter__(self):
+        with self.lock:
+            self.n += 1
+            if self.n == 1:
+                self._start()
+        return self
+
+    def __exit__(self, *a):
+        with self.lock:
+            self.n -= 1
+            if self.n == 0:
+                self._end()
+        return False
+
+    def _start(self):
+        try:
+            if sys.platform == "darwin":
+                import os
+                self.proc = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            elif sys.platform == "win32":
+                import ctypes
+                import threading
+                self.stop = threading.Event()
+
+                def hold(stop):  # the setting belongs to the thread that made it, so a thread holds it
+                    ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+                    stop.wait()
+                    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+                threading.Thread(target=hold, args=(self.stop,), daemon=True).start()
+        except Exception:
+            pass  # not being able to stay awake must never stop the work itself
+
+    def _end(self):
+        try:
+            if self.proc:
+                self.proc.terminate()
+            if self.stop:
+                self.stop.set()
+        except Exception:
+            pass
+        self.proc = self.stop = None
+
+
+awake = KeepAwake()

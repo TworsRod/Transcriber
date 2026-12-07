@@ -78,6 +78,7 @@ class AppState:
         self.cancel_flags = {}
         self.gates = {"heavy": threading.Semaphore(1 if (os.cpu_count() or 4) < 8 else 2), "ai": threading.Semaphore(1)}
         self.tray_on = False       # a corner-of-the-screen icon keeps the app running after the window closes
+        self.rec_awake = False
         self.slides, self.slide_status = None, ""
         self.phone = None          # phone-as-microphone sharing (see lt/phone.py)
         self.last_partial, self.last_status = "", ""
@@ -175,7 +176,8 @@ class AppState:
                 if not cls or got:
                     job["state"] = "running"
                     progress("Starting...")
-                    job["result"] = fn(progress)
+                    with power.awake:
+                        job["result"] = fn(progress)
                     if ev.is_set():
                         job["cancelled"] = True
             except llm.OllamaError as e:
@@ -298,6 +300,9 @@ class AppState:
             try:
                 e.start(sources, model_name, lang, translate, glossary, bool(s.get("live_typing", True)))
                 self.starting = False
+                if not self.rec_awake:
+                    power.awake.__enter__()  # no sleeping mid-lecture; released when recording stops
+                    self.rec_awake = True
                 if slides and not extras.have("slides"):
                     self.hub.publish("toast", level="info", text="Slide capture needs a small download first. Turn it on again from Home to install it.")
                 elif slides:
@@ -528,6 +533,9 @@ class AppState:
                     e.stop()
             except Exception as ex:
                 self.hub.publish("toast", level="error", text=f"Something went wrong while saving: {ex}")
+            if self.rec_awake:
+                self.rec_awake = False
+                power.awake.__exit__(None, None, None)
             live, self.live_spk = self.live_spk, None
             if live:
                 live.close()
