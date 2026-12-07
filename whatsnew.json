@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.42.2",
+    "items": [
+      "Fixed: after Update now, Restart now left a page that would not load. The page now waits for the app to come back and reloads itself, and the new copy keeps the same address. If it does not come back within about a minute, it tells you to open start_mac.command again."
+    ]
+  },
+  {
     "v": "2.42.1",
     "items": [
       "Fixed: Improve transcript showed no progress on a Mac, because the fast Mac engine only reports back at the very end. It now works through the recording in 3-minute pieces, so the bar and the minutes left move as it goes. A sliding bar shows while it gets ready."

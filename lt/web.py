@@ -4,6 +4,7 @@ The window you see is a normal web page served from here; this file is what lets
 record, transcribe, write notes and read your library.
 """
 import json
+import os
 import mimetypes
 import queue
 import re
@@ -142,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(302, b"", "text/plain", {
                     "Location": "/", "Set-Cookie": f"lt={self.app.token}; Path=/; HttpOnly; SameSite=Strict"})
             if path == "/api/ping":
-                return self._json({"app": "live-transcriber", "version": config.app_version()})
+                return self._json({"app": "live-transcriber", "version": config.app_version(), "pid": os.getpid()})
             if not self._cookie_ok():
                 return self._send(401, "Open this app from its shortcut, not from a saved link.".encode(), "text/plain")
             if path.startswith("/api/"):

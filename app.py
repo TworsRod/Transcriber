@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -74,7 +75,21 @@ def main():
     if info:
         open_window(f"http://127.0.0.1:{info['port']}/?t={info['token']}")
         return
-    httpd, state = web.make_server()
+    # after a restart the new program takes over the old address and key, so the open page can simply reconnect
+    old_port = int(os.environ.pop("LT_RESTART_PORT", "0") or 0)
+    old_token = os.environ.pop("LT_RESTART_TOKEN", "")
+    httpd = None
+    for _ in range(40 if old_port else 1):
+        try:
+            httpd, state = web.make_server(old_port)
+            break
+        except OSError:
+            time.sleep(0.5)  # the old program may still be letting go of the port
+    if httpd is None:
+        httpd, state = web.make_server()
+        old_port = 0
+    if old_port and old_token:
+        state.token = old_token
     port = httpd.server_address[1]
     RUNNING.write_text(json.dumps({"port": port, "token": state.token}))
     try:
@@ -94,7 +109,14 @@ def main():
     t.daemon = True
     t.start()
     engine.preload(state.settings.get("whisper_model", "auto"))  # warm up while the window opens
-    open_window(url)
+    if old_port:  # the page that was open reconnects by itself; only open a new window if nobody comes back
+        def reopen():
+            time.sleep(25)
+            if state.hub.connected == 0:
+                open_window(url)
+        threading.Thread(target=reopen, daemon=True).start()
+    else:
+        open_window(url)
     print(f"Live Transcriber is running. If no window opened, go to:\n{url}\n"
           + ("(Close the window and it stays in the corner of the screen. Use its icon to quit.)" if icon else "(Close the window to quit.)"))
     try:
@@ -114,8 +136,9 @@ def main():
             pass
     if state.restart:  # after an update: the new files only take effect in a fresh program
         kw = {"creationflags": 0x00000010} if sys.platform.startswith("win") else {"start_new_session": True}  # a new console / session
+        env = dict(os.environ, LT_RESTART_PORT=str(port), LT_RESTART_TOKEN=state.token)
         try:
-            subprocess.Popen([sys.executable, str(Path(__file__).resolve())], cwd=str(Path(__file__).resolve().parent), **kw)
+            subprocess.Popen([sys.executable, str(Path(__file__).resolve())], cwd=str(Path(__file__).resolve().parent), env=env, **kw)
         except OSError:
             pass
     os._exit(0)  # stop any background threads that are still finishing

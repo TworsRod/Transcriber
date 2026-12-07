@@ -269,6 +269,18 @@ function paintPill() {
   el.innerHTML = `<a class="rec-link" href="#/n/${encodeURIComponent(id)}"><span class="dot ${S.paused ? "" : "pulse"}"></span>${S.paused ? "Paused" : "Recording"}, back to note</a>`;
 }
 async function restartApp() {
+  let oldPid = null;
+  try { oldPid = (await (await fetch("/api/ping", { cache: "no-store" })).json()).pid; } catch (e) { /* fine */ }
+  try { await api("/api/restart", { body: {} }); } catch (e) { fail(e); return; }
+  document.body.innerHTML = `<p id="rs" style="padding:40px;font:16px system-ui">Restarting Live Transcriber. This page comes back by itself in a few seconds.</p>`;
+  const t0 = Date.now();
+  await new Promise((r) => setTimeout(r, 2500));  // let the old program finish quitting first
+  for (;;) {
+    try { const r = await fetch("/api/ping", { cache: "no-store" }); if (r.ok && (await r.json()).pid !== oldPid) { location.reload(); return; } } catch (e) { /* not back yet */ }
+    if (Date.now() - t0 > 90000) { document.getElementById("rs").textContent = "It didn't come back. Close this window, then open start_mac.command (Mac) or start_windows.bat (Windows) again."; return; }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
   try { await api("/api/restart", { body: {} }); document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Restarting Live Transcriber. A new window opens in a few seconds. You can close this one.</p>`; } catch (e) { fail(e); }
 }
 async function applyUpdate() {
