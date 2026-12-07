@@ -868,3 +868,20 @@ def test_keep_awake_counts_and_never_raises(monkeypatch):
             assert k.n == 2
     assert started == [1, 0] and k.n == 0
     power.KeepAwake().__enter__().__exit__(None, None, None)  # the real thing, whatever this computer is
+
+
+def test_job_progress_gives_percent_and_time_left(monkeypatch):
+    from lt import state
+    import time
+    a = state.AppState()
+    def fn(progress):
+        progress("Improving the transcript... 10%")
+        time.sleep(0.05)
+        progress("Improving the transcript... 20%")
+        return "ok"
+    job = a.start_job("polish", "x", fn)
+    for _ in range(50):
+        if job["done"]:
+            break
+        time.sleep(0.1)
+    assert job["pct"] == 20 and isinstance(job["eta"], int) and job["eta"] >= 0

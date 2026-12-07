@@ -159,6 +159,8 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-dl-x]"); if (!b) return;
   delete S.downloads[b.dataset.dlX]; paintDownloads(); api(`/api/downloads/${encodeURIComponent(b.dataset.dlX)}/dismiss`, { body: {} }).catch(() => {});
 });
+const jobPct = (j) => (j.pct != null ? j.pct : (m => (m ? +m[1] : null))(/(\d+)%/.exec(j.message || "")));
+const fmtLeft = (sec) => (sec == null ? "" : sec < 90 ? "about a minute left" : `about ${Math.round(sec / 60)} min left`);
 const JOB_LABEL = { polish: "Improving the transcript", offline: "Getting ready for offline", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", recipe: "Running a saved prompt", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {
@@ -167,13 +169,13 @@ function paintRunning() {
   el.hidden = !jobs.length;
   if (!jobs.length) { el.innerHTML = ""; return; }
   const title = (j) => { const m = S.sessions.find((x) => x.id === j.session); return m ? (m.title || m.module || "Note") : ""; };
-  const pct = (j) => { const m = /(\d+)%/.exec(j.message || ""); return m ? +m[1] : null; };
+  const pct = jobPct;
   el.innerHTML = `<h2>Running (${jobs.length})</h2>` + jobs.map((j) => {
     const p = pct(j), cancel = j.state === "queued" || j.kind === "import";
     const name = JOB_LABEL[j.kind] || "Working";
     const where = j.session ? `<a href="#/n/${encodeURIComponent(j.session)}">${esc(title(j) || "Open note")}</a>` : "";
     return `<div class="job"><div class="job-top"><strong>${esc(name)}</strong>${where}</div>
-      <p class="job-msg">${esc(j.state === "queued" ? (j.message === "Starting..." ? "Waiting for its turn..." : j.message) : (j.message || "Working..."))}</p>
+      <p class="job-msg">${esc(j.state === "queued" ? (j.message === "Starting..." ? "Waiting for its turn..." : j.message) : (j.message || "Working..."))}${p != null && j.eta != null ? esc(" · " + fmtLeft(j.eta)) : ""}</p>
       ${p != null ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="${esc(name)}"><i style="width:${p}%"></i></div>` : ""}
       ${cancel ? `<button class="btn-text" data-cancel="${esc(j.id)}" type="button">Cancel</button>` : ""}</div>`;
   }).join("");
@@ -674,7 +676,11 @@ function paintJobs() {
   const N = S.N, el = $("#jobs"); if (!el || !N) return;
   const mine = Object.values(S.jobs).filter((j) => j.session === N.id && !j.done);
   const label = { polish: "Improving the transcript", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", recipe: "Running a saved prompt", separate: "Separating overlapping voices", import: "Transcribing" };
-  el.innerHTML = mine.map((j) => `<p class="writing"><span class="dot pulse"></span>${esc(j.message && j.message !== "Starting..." ? j.message : (label[j.kind] || "Working") + "...")}</p>`).join("");
+  el.innerHTML = mine.map((j) => {
+    const p = jobPct(j), left = p != null && j.eta != null ? " · " + fmtLeft(j.eta) : "";
+    return `<p class="writing"><span class="dot pulse"></span>${esc((j.message && j.message !== "Starting..." ? j.message : (label[j.kind] || "Working") + "...") + left)}</p>` +
+      (p != null ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="${esc(label[j.kind] || "Working")}"><i style="width:${p}%"></i></div>` : "");
+  }).join("");
 }
 
 /* notes / transcript bodies */

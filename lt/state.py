@@ -147,8 +147,16 @@ class AppState:
                 self.jobs.pop(old, None)
                 self.cancel_flags.pop(old, None)
 
+        p0 = {}
+
         def progress(msg):
             job["message"] = msg
+            m = re.search(r"(\d+)%", msg or "")
+            if m:  # percent + a rough time-left guess from how fast the percent has been climbing
+                pc, now = int(m.group(1)), time.time()
+                first = p0.setdefault("v", (pc, now))
+                job["pct"] = pc
+                job["eta"] = int((now - first[1]) * (100 - pc) / (pc - first[0])) if pc - first[0] >= 2 else None
             self.hub.publish("job", **job)
         progress.cancelled = ev.is_set
 
