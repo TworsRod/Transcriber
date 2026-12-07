@@ -357,3 +357,14 @@ def test_factcheck_endpoint_fixes_and_remembers(tmp_path):
         assert json.loads(_call(port, base)[1])["items"] == []
     finally:
         httpd.shutdown()
+
+
+def test_app_js_parses():
+    """A syntax slip in the page script blanks the whole app, so check every script parses."""
+    import shutil, subprocess
+    node = shutil.which("node")
+    if not node:
+        return
+    for f in (config.APP_DIR / "web").glob("*.js"):
+        r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr

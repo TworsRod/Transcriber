@@ -281,8 +281,6 @@ async function restartApp() {
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
-  try { await api("/api/restart", { body: {} }); document.body.innerHTML = `<p style="padding:40px;font:16px system-ui">Restarting Live Transcriber. A new window opens in a few seconds. You can close this one.</p>`; } catch (e) { fail(e); }
-}
 async function applyUpdate() {
   try { await api("/api/update/apply", { body: {} }); toast("Updating..."); } catch (e) { fail(e); }
 }

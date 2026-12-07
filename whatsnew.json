@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.42.3",
+    "items": [
+      "Fixed: v2.42.2 left the page blank apart from the sidebar. A leftover line broke the app's script. This version repairs it."
+    ]
+  },
+  {
     "v": "2.42.2",
     "items": [
       "Fixed: after Update now, Restart now left a page that would not load. The page now waits for the app to come back and reloads itself, and the new copy keeps the same address. If it does not come back within about a minute, it tells you to open start_mac.command again."
