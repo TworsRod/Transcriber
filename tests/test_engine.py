@@ -277,3 +277,50 @@ def test_clean_text():
     assert engine.clean_text("Okay so, " + " ".join(["in a,"] * 10) + " then it matures.") == "Okay so, then it matures."
     assert engine.clean_text(" ".join(["Cảm ơn các bạn."] * 12)) == ""
     assert engine.clean_text("") == ""
+
+
+JUNK = [" ".join(["in a,"] * 60), "Thank you for watching.", "Real point about leases. " + " ".join(["so the"] * 20), "no, no, no, no, that's wrong",
+        " ".join(["Cảm ơn các bạn."] * 15), "...", "", "Lease liability is measured at the present value of payments."]
+
+
+class JunkModel:
+    """Every call returns the next bad-or-real line, and remembers what hint it was given."""
+    def __init__(self): self.n, self.hints = 0, []
+
+    def transcribe(self, data, **kw):
+        self.hints.append(kw.get("initial_prompt") or "")
+        t = JUNK[self.n % len(JUNK)]
+        self.n += 1
+        return iter([FakeSeg(t, 0, len(data) / 16000)]), None
+
+
+def test_engine_survives_junk(tmp_path, monkeypatch):
+    m = JunkModel()
+    monkeypatch.setattr(engine, "load_model", lambda name, progress=None: m)
+    s = store.Session.create("J", root=tmp_path)
+    e = engine.Engine(s, lambda i, seg: None, lambda x: None)
+    e.start({"Mic": FakeDev(0.1)}, "small", "en", False, "glossary")
+    time.sleep(6)
+    e.stop()
+    texts = [g["text"] for g in store.Session.load(s.folder).segments]
+    assert texts, "nothing was written at all"
+    for t in texts:
+        assert not engine.is_loop(t) and "in a" not in t and "watching" not in t and "Cảm ơn" not in t, t
+    assert any("Lease liability" in t for t in texts)
+    assert not any("in a, in a" in h or "Cảm ơn các bạn. Cảm ơn" in h for h in m.hints), "a glitch was fed back as the next hint"
+
+
+def test_repolish_skips_junk(tmp_path, monkeypatch):
+    m = JunkModel()
+    monkeypatch.setattr(importer, "load_model", lambda name, progress=None: m)
+    s = store.Session.create("R", "lecture", source="import", root=tmp_path)
+    audio.write_wav(s.audio_path, np.random.default_rng(0).standard_normal(16000 * 3).astype(np.float32) * 0.1)
+    class Multi(JunkModel):
+        def transcribe(self, data, **kw):
+            return iter([FakeSeg(t, i, i + 1) for i, t in enumerate(JUNK)]), None
+    monkeypatch.setattr(importer, "load_model", lambda name, progress=None: Multi())
+    n = importer.repolish(s, "small", "en", "", lambda x: None)
+    texts = [g["text"] for g in s.segments]
+    assert n == len(texts) and any("Lease liability" in t for t in texts) and any("Real point" in t for t in texts)
+    assert not any(engine.is_loop(t) or "watching" in t or "in a" in t for t in texts)
+    assert (s.folder / "segments_before_polish.json").exists()
