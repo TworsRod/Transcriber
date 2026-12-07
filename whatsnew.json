@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.42.1",
+    "items": [
+      "Fixed: Improve transcript showed no progress on a Mac, because the fast Mac engine only reports back at the very end. It now works through the recording in 3-minute pieces, so the bar and the minutes left move as it goes. A sliding bar shows while it gets ready."
+    ]
+  },
+  {
     "v": "2.42.0",
     "items": [
       "Improving a transcript now shows a progress bar with the percentage and roughly how many minutes are left, both on the home page and inside the note. A 2-hour lecture can take 20 to 40 minutes, so you can leave it running with the lid open."

@@ -176,7 +176,7 @@ function paintRunning() {
     const where = j.session ? `<a href="#/n/${encodeURIComponent(j.session)}">${esc(title(j) || "Open note")}</a>` : "";
     return `<div class="job"><div class="job-top"><strong>${esc(name)}</strong>${where}</div>
       <p class="job-msg">${esc(j.state === "queued" ? (j.message === "Starting..." ? "Waiting for its turn..." : j.message) : (j.message || "Working..."))}${p != null && j.eta != null ? esc(" · " + fmtLeft(j.eta)) : ""}</p>
-      ${p != null ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="${esc(name)}"><i style="width:${p}%"></i></div>` : ""}
+      ${j.state === "queued" ? "" : `<div class="bar ${p == null ? "wait" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${p == null ? "" : `aria-valuenow="${p}"`} aria-label="${esc(name)}"><i style="width:${p == null ? 35 : p}%"></i></div>`}
       ${cancel ? `<button class="btn-text" data-cancel="${esc(j.id)}" type="button">Cancel</button>` : ""}</div>`;
   }).join("");
 }
@@ -614,7 +614,7 @@ function paintPanel() {
     el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="pm">Listen again with</label><select id="pm">${["small", "turbo", "medium", "distil-large-v3"].map((m) => `<option ${m === pick ? "selected" : ""}>${m}</option>`).join("")}</select></div>
       <button class="btn btn-primary" id="do" type="button">Improve transcript</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
       <span class="hint">Re-listens to the saved audio with a more accurate model, after the lecture. It takes a while, and turbo or medium download 1 to 1.5 GB the first time. Speaker labels are cleared, and the old transcript is kept as a backup file.</span></div>`;
-    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/polish`, { body: { model: $("#pm").value } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+    $("#do").onclick = async () => { try { const j = await api(`/api/session/${encodeURIComponent(N.id)}/polish`, { body: { model: $("#pm").value } }); if (j && j.id) { S.jobs[j.id] = j; paintRunning(); } N.panel = null; paintPanel(); paintJobs(); } catch (e) { fail(e); } };
   } else if (N.panel === "history") {
     el.innerHTML = `<div class="section"><h2>Notes history</h2><ul class="files" id="vers"><li class="hint">Loading...</li></ul><button class="btn-text quiet" id="no" type="button">Close</button></div>`;
     api(`/api/session/${encodeURIComponent(N.id)}/versions`).then((r) => {
@@ -679,7 +679,7 @@ function paintJobs() {
   el.innerHTML = mine.map((j) => {
     const p = jobPct(j), left = p != null && j.eta != null ? " · " + fmtLeft(j.eta) : "";
     return `<p class="writing"><span class="dot pulse"></span>${esc((j.message && j.message !== "Starting..." ? j.message : (label[j.kind] || "Working") + "...") + left)}</p>` +
-      (p != null ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="${esc(label[j.kind] || "Working")}"><i style="width:${p}%"></i></div>` : "");
+      `<div class="bar ${p == null ? "wait" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="100" ${p == null ? "" : `aria-valuenow="${p}"`} aria-label="${esc(label[j.kind] || "Working")}"><i style="width:${p == null ? 35 : p}%"></i></div>`;
   }).join("");
 }
 

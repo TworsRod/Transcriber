@@ -885,3 +885,13 @@ def test_job_progress_gives_percent_and_time_left(monkeypatch):
             break
         time.sleep(0.1)
     assert job["pct"] == 20 and isinstance(job["eta"], int) and job["eta"] >= 0
+
+
+def test_polish_windows_cover_audio_without_gaps():
+    import numpy as np
+    from lt import importer
+    sr = importer.SAMPLE_RATE
+    w = importer._windows(np.ones(sr * 500, dtype=np.float32))
+    assert w[0][0] == 0 and abs(w[-1][1] - 500) < 1e-6 and len(w) >= 3
+    assert all(w[i][1] == w[i + 1][0] for i in range(len(w) - 1))
+    assert importer._windows(np.ones(sr * 60, dtype=np.float32)) == [(0.0, 60.0)]

@@ -40,6 +40,19 @@ def import_file(path, session, model_name, language, translate, glossary, progre
     return n
 
 
+def _windows(samples, piece=180, look=15):
+    """(start, end) seconds of ~3 minute pieces, each cut at the quietest second near its end so a word isn't split."""
+    import numpy as np
+    n, out, a = len(samples) / SAMPLE_RATE, [], 0.0
+    while n - a > piece + look:
+        lo = int((a + piece - look) * SAMPLE_RATE)
+        sec = np.abs(samples[lo:lo + look * SAMPLE_RATE]).reshape(look, SAMPLE_RATE).mean(axis=1)
+        b = a + piece - look + int(sec.argmin()) + 0.5
+        out.append((a, b))
+        a = b
+    return out + [(a, n)]
+
+
 def repolish(session, model_name, language, glossary, progress, fix=lambda t: t, reduce_noise=False):
     """Re-transcribe the saved audio with a (usually bigger) model and replace the transcript.
     The old transcript is kept as segments_before_polish.json. Returns the number of lines."""
@@ -53,14 +66,15 @@ def repolish(session, model_name, language, glossary, progress, fix=lambda t: t,
     if reduce_noise:
         samples = audio.denoise(samples)
     model = load_model(model_name, progress)
-    segments, _ = model.transcribe(samples, language=language, vad_filter=True, beam_size=5,
-                                   initial_prompt=glossary.strip() or None, condition_on_previous_text=False)
     new = []
-    for seg in segments:
-        text = clean_text(fix(seg.text.strip()))
-        if text:
-            new.append({"t0": round(seg.start, 2), "t1": round(seg.end, 2), "text": text, "source": "", "speaker": ""})
-        progress(f"Improving the transcript... {int(100 * min(seg.end / duration, 1))}%")
+    for start, end in _windows(samples):  # in pieces, because the fast Mac engine only hands back words when a whole piece is done
+        segments, _ = model.transcribe(samples[int(start * SAMPLE_RATE):int(end * SAMPLE_RATE)], language=language, vad_filter=True, beam_size=5,
+                                       initial_prompt=glossary.strip() or None, condition_on_previous_text=False)
+        for seg in segments:
+            text = clean_text(fix(seg.text.strip()))
+            if text:
+                new.append({"t0": round(start + seg.start, 2), "t1": round(start + seg.end, 2), "text": text, "source": "", "speaker": ""})
+        progress(f"Improving the transcript... {int(100 * min(end / duration, 1))}%")
     if not new:
         raise ValueError("The better pass heard nothing, so the original transcript was kept.")
     (session.folder / "segments_before_polish.json").write_text(json.dumps(session.segments, ensure_ascii=False), encoding="utf-8")
