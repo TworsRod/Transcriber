@@ -36,6 +36,7 @@ DEFAULT_SETTINGS = {
     "live_notes_min": 0,
     "use_computer": True,
     "use_mic": True,
+    "auto_improve": False,
     "auto_notes": True,
     "template": "lecture",
     "battery_saver": True,

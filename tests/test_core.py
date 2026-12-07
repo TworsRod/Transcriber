@@ -229,6 +229,7 @@ def test_noise_corrections_and_polish(tmp_path, monkeypatch):
     assert p.fix("Today SFRI Sixteen applies") == "Today SFRS 16 applies"
     assert "SFRS 16" in p.terms
     assert "Singapore" in projects.glossary_for("ACC201", "", accent="singapore")
+    assert "Vietnamese" in projects.glossary_for("ACC201", "", accent="vietnamese")
     # polish replaces the transcript, keeps a backup
     fakes.install(tmp_path / "d", pace=0.001)
     s = store.list_sessions(tmp_path / "d")[0]

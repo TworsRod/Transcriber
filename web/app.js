@@ -965,7 +965,7 @@ function settingsView() {
   <nav class="jump" aria-label="Jump to a settings group">${sections.map(([id, l, lv]) => `<button class="btn-text" type="button" data-jump="${id}" ${lv ? `data-level="${lv}"` : ""}>${l}</button>`).join("")}</nav>
   <section class="section" id="sec-recording"><h2>Recording</h2>
     <div class="field"><label for="language">Language being spoken</label>${sel("language", st.languages.map((l) => [l, l]), s.language)}</div>
-    <div class="field"><label for="accent">Accent</label>${sel("accent", [["", "Standard"], ["singapore", "Singapore English (Singlish)"]], s.accent || "")}<span class="hint">Helps with lah, lor, HDB and MRT.</span></div>
+    <div class="field"><label for="accent">Accent</label>${sel("accent", [["", "Standard"], ["singapore", "Singapore English (Singlish)"], ["vietnamese", "Vietnamese-accented English"]], s.accent || "")}<span class="hint">Tells the speech model what accent to expect. Applies from your next recording.</span></div>
     ${chk("live_typing", s.live_typing, "Show words as they're spoken", "Turns itself off if your computer can't keep up.")}
     <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to it.</span></div>
     <h3>Other languages</h3>
@@ -991,6 +991,7 @@ function settingsView() {
   </section>
   <section class="section" id="sec-notes"><h2>Notes & AI</h2>
     <div class="field"><label for="template">Default note style</label>${sel("template", Object.entries(st.templates), s.template)}<span class="hint">Lecture adds exam points. Meeting lists decisions. Change it per note any time.</span></div>
+    ${chk("auto_improve", s.auto_improve, "Improve the transcript when I stop recording", "Re-listens to the saved audio for a more accurate transcript.", "Takes a few minutes after a long lecture. Notes are written once it finishes. Better with accents.")}
     ${chk("auto_notes", s.auto_notes !== false, "Write notes when I stop recording", "Needs Ollama running.")}
     ${chk("slide_notes", s.slide_notes !== false, "Follow the lecturer's slide order", "Uses the module's slides when it has them.")}
     ${chk("auto_chapters", s.auto_chapters !== false, "Split long recordings into chapters", "Needs the notes AI.")}
@@ -1051,7 +1052,7 @@ function settingsView() {
   $("#tray").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("tray").then((ok) => { if (ok) toast("Done. The icon appears next time you open the app.", "info", 6000); else { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#auto_separate").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("separate").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#live_speakers").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("speakers").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
-  ["live_speakers", "auto_separate", "live_typing", "translate_to_en", "live_translate", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "battery_mode", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
+  ["live_speakers", "auto_separate", "live_typing", "translate_to_en", "live_translate", "auto_improve", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "battery_mode", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   $("#save-settings").onclick = () => api("/api/settings/save", { body: {} }).then(() => toast("Settings saved for this computer.")).catch(fail);
   $("#export-settings").onclick = () => api("/api/settings/export").then((d) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = "live-transcriber-settings.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Settings exported."); }).catch(fail);

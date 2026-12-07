@@ -550,12 +550,33 @@ class AppState:
                     self.start_job("speakers", sid, lambda progress: diarize.label_session(sess, None, progress))
                 except Exception:
                     pass
-            if sess.segments and self.settings.get("auto_notes", True):
+            if sess.segments and sess.has_audio and self.settings.get("auto_improve") and not refine:
+                self._improve_then_notes(sess, sid)
+            elif sess.segments and self.settings.get("auto_notes", True):
                 self.make_notes(sid, quiet=True)
             else:
                 self.backup_now()
         threading.Thread(target=go, daemon=True).start()
         return sid
+
+    def _improve_then_notes(self, sess, sid):
+        """A second, fuller pass over the saved audio, then the notes are written from the better transcript."""
+        from .importer import repolish
+        proj = projects.Project(sess.meta.get("module", ""))
+        model, lang = self.resolve_model(False), sess.meta.get("language")
+        glossary = self.glossary(sess.meta.get("module", ""))
+
+        def fn(progress):
+            try:
+                repolish(sess, model, lang, glossary, progress, fix=proj.fix, reduce_noise=bool(self.settings.get("reduce_noise")))
+            except Exception as ex:  # the live transcript is still there, so carry on to the notes
+                self.hub.publish("toast", level="info", text=f"The extra improving pass didn't finish ({ex}). Your live transcript was kept.")
+            self.hub.publish("sessions")
+            if sess.segments and self.settings.get("auto_notes", True):
+                self.make_notes(sid, quiet=True)
+            else:
+                self.backup_now()
+        self.start_job("polish", sid, fn)
 
     # ---- notes etc.
     def make_notes(self, sid, quiet=False):

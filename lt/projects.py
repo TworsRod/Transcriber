@@ -284,7 +284,8 @@ class Project:
         return out
 
 
-ACCENTS = {"singapore": "Singapore English with Singlish: lah, leh, lor, sia, can, HDB, MRT, NUS, NTU, GST, SFRS."}
+ACCENTS = {"singapore": "Singapore English with Singlish: lah, leh, lor, sia, can, HDB, MRT, NUS, NTU, GST, SFRS.",
+           "vietnamese": "A university lecture in English, spoken with a Vietnamese accent. Clear full sentences."}
 
 
 def glossary_for(module, user_terms="", root=None, accent=""):

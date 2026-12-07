@@ -1,5 +1,12 @@
 [
   {
+    "v": "2.41.0",
+    "items": [
+      "New Accent choice: Vietnamese-accented English. It tells the speech model what to expect. It applies from your next recording.",
+      "New option in Settings: Improve the transcript when I stop recording. It re-listens to the saved audio for a better transcript (good for accents), then writes the notes from it. Off by default, because it takes a few minutes after a long lecture."
+    ]
+  },
+  {
     "v": "2.40.4",
     "items": [
       "Stuck-phrase loops are now cut out of a line instead of throwing the whole line away, so real speech next to a glitch is kept. Lines Whisper makes up from silence (like \"Thank you for watching\") are dropped too."
