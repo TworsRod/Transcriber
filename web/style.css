@@ -363,3 +363,4 @@ details.more p { margin: 4px 0 0; color: var(--muted); font-size: .85rem; max-wi
 .menu-h { padding: 8px 12px 2px; font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .other-ways { margin-top: 12px; }
 .other-ways summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.onboard-ok { color: var(--muted); font-size: .92rem; margin: 12px 0; }

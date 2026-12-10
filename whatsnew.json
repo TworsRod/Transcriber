@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.44.2",
+    "items": [
+      "Calmer home screen: when your microphone and notes AI are both ready, the Getting ready checklist shrinks to one line. If something needs fixing, the full checklist still shows."
+    ]
+  },
+  {
     "v": "2.44.1",
     "items": [
       "Tidier sidebar: Ask your notes, Modules and Settings now sit on one line instead of wrapping onto two."

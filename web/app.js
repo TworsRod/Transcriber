@@ -402,9 +402,15 @@ async function onboarding() {
     [h.ai === "ok", "Notes AI", h.ai === "ok" ? `Ready (${h.model}).` : h.ai === "down" ? "Ollama isn't running. Install it from ollama.com, open it, then come back. Recordings still work without it." : `Ollama is running, but ${h.model} isn't downloaded. Pick one in Settings > Notes & AI.`],
     [true, "Speech model", "Downloads by itself the first time you record, so the first start takes a few minutes."],
   ];
+  const hide = () => { $("#ob-done").onclick = () => api("/api/settings", { body: { onboarded: true, seen_version: S.state.running_version } }).then((r) => { S.state.settings = r.settings; el.innerHTML = ""; }).catch(fail); };
+  if (rows.every((r) => r[0])) {  // nothing to fix: one calm line instead of a checklist
+    el.innerHTML = `<p class="onboard-ok">All set: microphone and notes AI are ready (${esc(h.model)}). The speech model downloads the first time you record. <button class="btn-text" id="ob-done" type="button">Hide this</button></p>`;
+    hide();
+    return;
+  }
   el.innerHTML = `<section class="onboard" aria-label="Getting ready"><h2>Getting ready</h2><ul>${rows.map(([ok, n, t]) => `<li><strong>${n}:</strong> ${ok ? "OK" : "Needs attention"}. ${esc(t)}</li>`).join("")}</ul>
     <div class="row"><a class="btn" href="#/settings">Open Settings</a><button class="btn-text" id="ob-done" type="button">Got it, hide this</button></div></section>`;
-  $("#ob-done").onclick = () => api("/api/settings", { body: { onboarded: true, seen_version: S.state.running_version } }).then((r) => { S.state.settings = r.settings; el.innerHTML = ""; }).catch(fail);
+  hide();
 }
 async function addFile(file, kind) {
   if (!file) return;
