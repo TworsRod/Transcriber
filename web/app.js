@@ -564,12 +564,13 @@ function paintActions() {
   const N = S.N, d = N.data, el = $("#actions");
   const hasText = d.segments.length > 0, live = d.live;
   let h = "";
-  if (!live && hasText) h += `<label class="sr" for="tpl">Note style</label><select id="tpl" class="btn">${Object.entries(S.state.templates).map(([k, v]) => `<option value="${k}" ${k === (d.meta.template || S.state.settings.template) ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
-  if (!live && hasText) h += `<button class="btn ${d.notes.trim() ? "" : "btn-primary"}" id="mk" type="button" ${N.streaming ? "disabled" : ""}>${d.notes.trim() ? "Rewrite notes" : "Write notes"}</button>`;
+  if (!live && hasText) h += `<div class="grp"><label class="grp-label" for="tpl">Style</label><select id="tpl" class="btn">${Object.entries(S.state.templates).map(([k, v]) => `<option value="${k}" ${k === (d.meta.template || S.state.settings.template) ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+    <button class="btn ${d.notes.trim() ? "" : "btn-primary"}" id="mk" type="button" ${N.streaming ? "disabled" : ""}>${d.notes.trim() ? "Rewrite notes" : "Write notes"}</button></div>`;
+  h += `<div class="grp grp-end">`;
   if (N.tab === "notes" && d.notes.trim() && !live) h += `<button class="btn" id="edit" type="button">${N.editing ? "Done" : "Edit"}</button>`;
   if (!live && hasText) h += `<button class="btn" id="share" type="button" aria-haspopup="true" aria-expanded="${N.menu === "share"}">Share</button>`;
   if (!live) h += `<button class="btn" id="more" type="button" aria-haspopup="true" aria-expanded="${N.menu === "more"}">More</button>`;
-  h += menuHtml();
+  h += `</div>` + menuHtml();
   el.innerHTML = h;
   if ($("#tpl")) $("#tpl").onchange = (e) => { saveMeta({ template: e.target.value }); toast("Next time you press Write notes, it uses this style.", "info", 2500); };
   if ($("#mk")) $("#mk").onclick = () => api(`/api/session/${encodeURIComponent(N.id)}/make-notes`, { body: {} }).catch(fail);

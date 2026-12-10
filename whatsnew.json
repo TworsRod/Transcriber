@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.44.3",
+    "items": [
+      "Note toolbar is grouped: Style and Write notes sit together with a Style label, and Edit, Share and More sit together."
+    ]
+  },
+  {
     "v": "2.44.2",
     "items": [
       "Calmer home screen: when your microphone and notes AI are both ready, the Getting ready checklist shrinks to one line. If something needs fixing, the full checklist still shows."

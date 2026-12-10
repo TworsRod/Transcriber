@@ -364,3 +364,6 @@ details.more p { margin: 4px 0 0; color: var(--muted); font-size: .85rem; max-wi
 .other-ways { margin-top: 12px; }
 .other-ways summary { cursor: pointer; font-weight: 600; min-height: 32px; }
 .onboard-ok { color: var(--muted); font-size: .92rem; margin: 12px 0; }
+.grp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.grp-end { margin-left: auto; }
+.grp-label { color: var(--muted); font-size: .85rem; }
