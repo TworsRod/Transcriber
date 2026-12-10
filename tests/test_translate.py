@@ -93,3 +93,29 @@ def test_offline_check_asks_for_the_translator_only_when_needed(monkeypatch):
     assert names({"live_translate": False}) == ["turbo"]
     assert names({"live_translate": True, "translate_model": "medium"}) == ["turbo", "medium"]
     assert names({"live_translate": True, "translate_to_en": True}) == ["turbo"]   # translate-everything already covers it
+
+
+def test_mac_engine_mutes_noise_and_drops_made_up_lines(monkeypatch):
+    rng = np.random.default_rng(0)
+    a = (rng.standard_normal(16000 * 10) * 0.003).astype(np.float32)   # room noise
+    a[16000 * 4:16000 * 6] += (np.sin(np.arange(32000) / 5) * 0.05).astype(np.float32)   # 2 s of "speech"
+    out = macfast.mute_noise(a)
+    assert len(out) == len(a) and np.all(out[:16000 * 3] == 0) and np.array_equal(out[16000 * 4:16000 * 6], a[16000 * 4:16000 * 6])
+    seen = {}
+    def fake(audio, **k):
+        seen.update(k)
+        return {"segments": [{"start": 0, "end": 1, "text": " real", "compression_ratio": 1.2, "no_speech_prob": 0.1, "avg_logprob": -0.3},
+                             {"start": 1, "end": 2, "text": " in a in a", "compression_ratio": 3.1},
+                             {"start": 2, "end": 3, "text": " ghost", "no_speech_prob": 0.9, "avg_logprob": -1.5}], "language": "en"}
+    monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(transcribe=fake))
+    segs, _ = macfast.Model("x").transcribe(a, language="en")
+    assert [s.text for s in segs] == [" real"] and seen["temperature"] == (0.0, 0.4, 0.8)
+    macfast.Model("x").transcribe(a, language="en", temperature=0.0)
+    assert seen["temperature"] == (0.0, 0.4)
+
+
+def test_quiet_audio_does_not_get_the_last_line_as_a_prompt():
+    e = engine.Engine.__new__(engine.Engine)
+    e.glossary, e.last_text = "gloss", {"Mic": "previous line"}
+    assert "previous line" in e._prompt("Mic", np.full(16000, 0.3, dtype=np.float32))
+    assert e._prompt("Mic", np.full(16000, 0.03, dtype=np.float32)) == "gloss"

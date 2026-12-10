@@ -517,8 +517,10 @@ class Engine:
     def is_echo(self, label, start, end, text):
         return not self.strip_echo(label, start, end, text)
 
-    def _prompt(self, label):
-        return " ".join(p for p in (self.glossary, self.last_text.get(label, "")) if p) or None
+    def _prompt(self, label, chunk=None):
+        # quiet audio (far from the speaker) is where Whisper gets stuck, and the last line fed back in makes it worse: leave it out
+        quiet = chunk is not None and float(np.max(np.abs(chunk), initial=0.0)) < 0.1
+        return " ".join(p for p in (self.glossary, "" if quiet else self.last_text.get(label, "")) if p) or None
 
     def _take_partial(self):
         with self.lock:
@@ -533,7 +535,7 @@ class Engine:
         segments, _ = self.model.transcribe(
             prepare_chunk(chunk, self.reduce_noise), language=None if self.live_translate else self.language,
             task="translate" if self.translate else "transcribe",
-            vad_filter=True, beam_size=1, initial_prompt=self._prompt(label),
+            vad_filter=True, beam_size=1, initial_prompt=self._prompt(label, chunk),
             condition_on_previous_text=False, without_timestamps=True, temperature=0.0)
         text = " ".join(s.text.strip() for s in segments).strip()
         if text and clean_text(text) != text:
@@ -587,13 +589,14 @@ class Engine:
                         self.on_status(f"Live typing problem: {e}")
                 continue
             try:
+                prompt = self._prompt(label, chunk)  # before the volume boost, which would hide that it was quiet
                 chunk = prepare_chunk(chunk, self.reduce_noise)
                 # if the computer falls behind, listen a little less carefully until it catches up
                 beam = 5 if self.chunks.qsize() < 2 else 1
                 segments, info = self.model.transcribe(
                     chunk, language=None if self.live_translate else self.language,  # None: it works out the language of each stretch
                     task="translate" if self.translate else "transcribe",
-                    vad_filter=True, beam_size=beam, initial_prompt=self._prompt(label),
+                    vad_filter=True, beam_size=beam, initial_prompt=prompt,
                     condition_on_previous_text=False)
                 text = " ".join(s.text.strip() for s in segments).strip()
                 if text and clean_text(text) != text:  # stuck on a phrase: cut it and forget the hint, or it gets fed back in

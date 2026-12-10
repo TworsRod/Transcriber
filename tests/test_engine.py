@@ -236,7 +236,7 @@ def test_fast_mac_engine_is_used_on_apple_silicon_and_falls_back(tmp_path, monke
                            initial_prompt="IFRS", condition_on_previous_text=False, without_timestamps=True, temperature=0.0)
     seg = list(segs)[0]
     assert (seg.text.strip(), seg.start, seg.end) == ("hello there", 0.0, 1.5)
-    assert calls[-1]["path_or_hf_repo"] == "/fake/path" and calls[-1]["language"] == "vi" and calls[-1]["temperature"] == 0.0
+    assert calls[-1]["path_or_hf_repo"] == "/fake/path" and calls[-1]["language"] == "vi" and calls[-1]["temperature"] == (0.0, 0.4)
     # switched off in Settings: the standard engine is used (no mlx call made)
     s = config.load_settings(); s["fast_mac"] = "off"; config.save_settings(s)
     assert macfast.load("turbo", 1620) is None

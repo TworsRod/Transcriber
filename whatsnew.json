@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.43.1",
+    "items": [
+      "Fewer looping lines when you sit far from the speaker, and a faster Improve transcript, on Apple Silicon Macs. The fast Mac engine now treats stretches that are only room noise as silence, throws away lines the model itself marks as made-up or stuck, and retries a bad stretch fewer times. Quiet audio also no longer gets the previous line fed back in as a hint. Not yet tried on a real lecture, so tell me if the looping or the time doesn't improve."
+    ]
+  },
+  {
     "v": "2.43.0",
     "items": [
       "Improve transcript now fixes slide terms by itself. If the note is in a module with slides and a word is clearly a mis-hearing of a slide term (for example deprecation for depreciation), it is swapped automatically, with no approval needed. Only close matches are changed, and the old transcript is still kept under Versions. Words you marked It's right are left alone."

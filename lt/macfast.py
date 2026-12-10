@@ -38,6 +38,31 @@ class Info:
         self.language = language
 
 
+FRAME = 4000  # 0.25 s at 16 kHz
+
+
+def mute_noise(audio):
+    """The fast engine has no silence filter, so noise between sentences gets decoded and Whisper makes things up (or loops) on it.
+    Set the stretches that are only background noise to silence. Length stays the same, so timestamps don't move.
+    Shortcut: 'noise' is anything under 1.4x the quiet-end level of this audio; upgrade to a real VAD if speech gets clipped."""
+    n = len(audio) // FRAME
+    if n < 8:
+        return audio
+    rms = np.sqrt(np.mean(audio[:n * FRAME].reshape(n, FRAME) ** 2, axis=1))
+    voiced = rms > np.percentile(rms, 20) * 1.4
+    voiced = voiced | np.r_[voiced[1:], False] | np.r_[False, voiced[:-1]]  # keep a frame either side so word edges aren't clipped
+    out = audio.copy()
+    out[:n * FRAME] *= np.repeat(voiced, FRAME)
+    return out
+
+
+def keep(seg):
+    """False for a line the model itself marks as made-up: it heard no speech, or it is stuck repeating."""
+    if seg.get("compression_ratio", 0) > 2.4:
+        return False
+    return not (seg.get("no_speech_prob", 0) > 0.6 and seg.get("avg_logprob", 0) < -1.0)
+
+
 class Model:
     """Looks like the normal engine's model: transcribe(audio, ...) -> (segments, info)."""
 
@@ -48,12 +73,13 @@ class Model:
                    condition_on_previous_text=True, temperature=None, **_unused):
         # _unused: beam_size, vad_filter, without_timestamps. MLX has no beam search, and the app already cuts the audio at pauses.
         import mlx_whisper
-        kw = {} if temperature is None else {"temperature": temperature}
-        r = mlx_whisper.transcribe(np.asarray(audio, dtype=np.float32), path_or_hf_repo=self.path, language=language,
+        # Retry a failed stretch at 1 or 2 hotter settings, not the default 5: on noisy audio every stretch fails and each retry is a full pass
+        kw = {"temperature": (0.0, 0.4, 0.8) if temperature is None else (0.0, 0.4)}
+        r = mlx_whisper.transcribe(mute_noise(np.asarray(audio, dtype=np.float32)), path_or_hf_repo=self.path, language=language,
                                    task=task, initial_prompt=initial_prompt or None, verbose=None,
                                    condition_on_previous_text=condition_on_previous_text,
                                    compression_ratio_threshold=2.4, no_speech_threshold=0.6, logprob_threshold=-1.0, **kw)
-        return iter([Seg(s) for s in r["segments"]]), Info(r.get("language"))
+        return iter([Seg(s) for s in r["segments"] if keep(s)]), Info(r.get("language"))
 
 
 def _fetch(name, mb, find_local_only=False):
