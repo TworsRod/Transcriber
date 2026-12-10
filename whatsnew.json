@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.44.1",
+    "items": [
+      "Tidier sidebar: Ask your notes, Modules and Settings now sit on one line instead of wrapping onto two."
+    ]
+  },
+  {
     "v": "2.44.0",
     "items": [
       "The notes list can now be filtered by module. A Module menu sits under the search box (it only appears once a note has a module), and it also narrows search results."

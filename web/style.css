@@ -101,8 +101,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .note-item .m { display: block; font-size: .82rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .note-item .live { color: var(--rec); font-weight: 600; }
 .hit-text { font-size: .85rem; color: var(--muted); }
-.rail-foot { border-top: 1px solid var(--line); padding-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
-.rail-foot a { color: var(--muted); text-decoration: none; padding: 8px 4px; font-size: .9rem; min-height: 36px; }
+.rail-foot { border-top: 1px solid var(--line); padding-top: 8px; display: flex; justify-content: space-between; gap: 4px; }
+.rail-foot a { color: var(--muted); text-decoration: none; padding: 8px 4px; font-size: .88rem; min-height: 36px; white-space: nowrap; }
 .rail-foot a:hover, .rail-foot a[aria-current="page"] { color: var(--ink); text-decoration: underline; }
 .empty-list { color: var(--muted); padding: 12px 8px; font-size: .9rem; }
 
