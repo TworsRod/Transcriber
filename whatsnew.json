@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.44.0",
+    "items": [
+      "The notes list can now be filtered by module. A Module menu sits under the search box (it only appears once a note has a module), and it also narrows search results."
+    ]
+  },
+  {
     "v": "2.43.1",
     "items": [
       "Fewer looping lines when you sit far from the speaker, and a faster Improve transcript, on Apple Silicon Macs. The fast Mac engine now treats stretches that are only room noise as silence, throws away lines the model itself marks as made-up or stuck, and retries a bad stretch fewer times. Quiet audio also no longer gets the previous line fed back in as a hint. Not yet tried on a real lecture, so tell me if the looping or the time doesn't improve."

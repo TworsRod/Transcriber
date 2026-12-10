@@ -5,7 +5,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const view = $("#view");
 const S = {
   state: null, sessions: [], recordingId: null, started: 0, status: "", jobs: {},
-  hits: null, query: "", N: null, typed: {}, target: {},
+  hits: null, query: "", module: "", N: null, typed: {}, target: {},
 };
 
 /* ---------- helpers */
@@ -230,16 +230,24 @@ async function reloadNote() {
 }
 
 /* ---------- rail, banner, recording pill */
+function paintModuleFilter() {
+  const sel = $("#mod-filter"), mods = [...new Set(S.sessions.map((m) => m.module).filter(Boolean))].sort();
+  if (S.module && !mods.includes(S.module)) S.module = "";  // the last note in that module was moved or deleted
+  sel.hidden = !mods.length;
+  sel.innerHTML = `<option value="">All modules</option>` + mods.map((m) => `<option value="${esc(m)}" ${m === S.module ? "selected" : ""}>${esc(m)}</option>`).join("");
+}
 function paintRail() {
+  paintModuleFilter();
   const list = $("#note-list");
   const cur = (location.hash.match(/^#\/n\/([^/@]+)/) || [])[1];
   if (S.hits) {
-    list.innerHTML = S.hits.length ? S.hits.map((h) => `<a class="note-item" href="#/n/${encodeURIComponent(h.id)}${h.t0 != null ? "@" + h.t0 : ""}"><span class="t">${esc(h.title || h.module || "Note")}</span><span class="m">${h.created ? esc(when(h.created)) : ""}${h.t0 != null ? " · " + fmtTime(h.t0) : ""}</span><span class="hit-text">${esc(h.text)}</span></a>`).join("")
+    const hits = S.hits.filter((h) => !S.module || h.module === S.module);
+    list.innerHTML = hits.length ? hits.map((h) => `<a class="note-item" href="#/n/${encodeURIComponent(h.id)}${h.t0 != null ? "@" + h.t0 : ""}"><span class="t">${esc(h.title || h.module || "Note")}</span><span class="m">${h.created ? esc(when(h.created)) : ""}${h.t0 != null ? " · " + fmtTime(h.t0) : ""}</span><span class="hit-text">${esc(h.text)}</span></a>`).join("")
       : `<p class="empty-list">Nothing matches "${esc(S.query)}".</p>`;
     return;
   }
   const q = S.query.toLowerCase();
-  const items = S.sessions.filter((m) => !q || `${m.title} ${m.module} ${m.preview}`.toLowerCase().includes(q));
+  const items = S.sessions.filter((m) => (!S.module || m.module === S.module) && (!q || `${m.title} ${m.module} ${m.preview}`.toLowerCase().includes(q)));
   if (!items.length) { list.innerHTML = `<p class="empty-list">${q ? "No notes match that." : "Your notes will show up here."}</p>`; return; }
   let html = "", last = "";
   for (const m of items) {
@@ -1180,6 +1188,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ---------- start */
+$("#mod-filter").addEventListener("change", (e) => { S.module = e.target.value; paintRail(); });
 $("#search").addEventListener("input", debounce(async (e) => {
   S.query = e.target.value.trim(); S.hits = null;
   if (S.query.length >= 3) { try { S.hits = (await api("/api/search?q=" + encodeURIComponent(S.query))).hits; } catch (err) { /* fall back to title filter */ } }
