@@ -367,3 +367,6 @@ details.more p { margin: 4px 0 0; color: var(--muted); font-size: .85rem; max-wi
 .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .grp-end { margin-left: auto; }
 .grp-label { color: var(--muted); font-size: .85rem; }
+.live-more { position: relative; border: 0; padding: 0; background: none; }
+.live-more > summary { list-style: none; cursor: pointer; }
+.live-more > summary::-webkit-details-marker { display: none; }
