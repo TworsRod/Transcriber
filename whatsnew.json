@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.44.5",
+    "items": [
+      "Phone layout check: every page fits the screen width. The Settings section links now sit in a tidy two-column grid on phones instead of a ragged cluster."
+    ]
+  },
+  {
     "v": "2.44.4",
     "items": [
       "Less crowded recording bar: Pause, Flag this and Stop stay in front, and Captions and What did I miss? moved under a More menu (Alt+C still toggles captions)."
