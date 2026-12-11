@@ -359,3 +359,14 @@ details.more p { margin: 4px 0 0; color: var(--muted); font-size: .85rem; max-wi
 .live-more > summary { list-style: none; cursor: pointer; }
 .live-more > summary::-webkit-details-marker { display: none; }
 @media (max-width: 640px) { .jump { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; } .jump .btn-text { justify-content: flex-start; } }
+
+/* ---------- animated background, Home screen only (turned on by app.js only once it has started) */
+.ripple { display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 276px; z-index: 0; background: #000; }
+body.home .ripple { display: block; }
+body.home .app { position: relative; z-index: 1; }
+body.home .main { background: transparent; }
+body.home .page { position: relative; }
+body.home .page::before { content: ""; position: absolute; inset: 4vh -48px 0 -48px; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 60% 55% at 40% 42%, rgba(0,0,0,.85), rgba(0,0,0,.55) 55%, rgba(0,0,0,0) 100%); }
+body.home .hero h1 { text-shadow: 0 2px 24px rgba(0,0,0,.6); }
+@media (max-width: 760px) { .ripple { left: 0; } }

@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.45.1",
+    "items": [
+      "Animated background on the home screen only: a slow green glow behind Start recording. It stops on every other screen and while recording, and you can turn it off in Settings > Display."
+    ]
+  },
+  {
     "v": "2.45.0",
     "items": [
       "Dark mode only. The app is now always dark, whatever your computer is set to, and the Colours option in Settings > Display is gone. High contrast still works. Your exports (Word, PDF, slides) are unchanged."

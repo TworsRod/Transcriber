@@ -297,6 +297,7 @@ window.addEventListener("hashchange", () => { document.body.classList.remove("na
 function route(force) {
   const h = location.hash || "#/";
   let m;
+  if (h !== "#/" && h !== "#") rippleOn(false);
   S.N = h.startsWith("#/n/") ? S.N : null;
   document.querySelectorAll(".rail-foot a").forEach((a) => a.toggleAttribute("aria-current", a.getAttribute("href") === h.split("?")[0]));
   if ((m = h.match(/^#\/n\/([^/@]+)(?:@([\d.]+))?/))) return openNote(decodeURIComponent(m[1]), force, m[2] ? parseFloat(m[2]) : null);
@@ -308,11 +309,25 @@ function route(force) {
 }
 
 /* ---------- home */
+// The animated background lives on the Home screen only, and never while recording (the speech model needs the graphics chip).
+function rippleOn(on) {
+  const body = document.body;
+  if (!on || (S.state && S.state.settings.home_ripple === false)) { if (window.Ripple) Ripple.stop(); body.classList.remove("home"); return; }
+  const go = () => { body.classList.add("home"); if (!Ripple.start($("#ripple"))) body.classList.remove("home"); };   // shown first: it needs a size to draw into
+  if (window.Ripple) return go();
+  if (S.rippleLoading) return;
+  S.rippleLoading = true;
+  const el = document.createElement("script"); el.src = "/ripple.js";
+  el.onload = () => { S.rippleLoading = false; if (location.hash === "" || location.hash === "#/") go(); };
+  el.onerror = () => { S.rippleLoading = false; };   // can't load it: the page just stays plain dark
+  document.head.appendChild(el);
+}
 function homeView() {
   if (!S.lastWarm || Date.now() - S.lastWarm > 600000) { S.lastWarm = Date.now(); api("/api/warmup", { body: {} }).catch(() => {}); }  // load the models in the background so Record starts at once
   const st = S.state || { settings: {} };
   const s = st.settings;
   const rec = !!S.recordingId;
+  rippleOn(!rec);
   view.innerHTML = `<div class="page"><section class="hero">
     <h1>Record a lecture or meeting.</h1>
     <p>It types as it listens and writes your notes when you stop. Everything stays on this computer.</p>
@@ -1060,6 +1075,7 @@ function settingsView() {
   </section>
   <section class="section" id="sec-display"><h2>Display</h2>
     <div class="field"><label for="ui_text">Text size</label>${sel("ui_text", [["normal", "Normal"], ["large", "Large"], ["xlarge", "Extra large"]], s.ui_text || "normal")}</div>
+    ${chk("home_ripple", s.home_ripple !== false, "Animated background on the home screen", "A slow glowing pattern behind the Start button. It stops while you record. Turn it off if you want the screen plain or to save battery.")}
     ${chk("ui_contrast", s.ui_contrast, "High contrast", "Darker text and stronger outlines.")}
   </section>
   <section class="section" id="sec-about"><h2>Updates & help</h2><p>Version ${esc(st.version)}</p>
@@ -1082,7 +1098,7 @@ function settingsView() {
   $("#tray").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("tray").then((ok) => { if (ok) toast("Done. The icon appears next time you open the app.", "info", 6000); else { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#auto_separate").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("separate").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#live_speakers").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("speakers").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
-  ["live_speakers", "auto_separate", "live_typing", "translate_to_en", "live_translate", "auto_improve", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "battery_mode", "tray", "reduce_noise", "ui_contrast", "check_updates"].forEach((k) => save(k, (el) => el.checked));
+  ["live_speakers", "auto_separate", "live_typing", "translate_to_en", "live_translate", "auto_improve", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "battery_mode", "tray", "reduce_noise", "ui_contrast", "home_ripple", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   $("#save-settings").onclick = () => api("/api/settings/save", { body: {} }).then(() => toast("Settings saved for this computer.")).catch(fail);
   $("#export-settings").onclick = () => api("/api/settings/export").then((d) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = "live-transcriber-settings.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Settings exported."); }).catch(fail);
