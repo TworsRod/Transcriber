@@ -5,8 +5,8 @@
   ledger paper: pale green-grey paper, deep ledger-green accent, and a double rule under the note
   title (the way a ledger heads an account). That rule is the one memorable detail; the rest stays quiet.
 
-  Colour   paper #F4F6F1 · card #FFFFFF · ink #17231F · muted #5C6A64 · line #DDE3DB
-           ledger green #1D6B55 · record red #C8362D
+  Colour   dark only. paper #111815 · card #18211D · ink #E8EEE9 · muted #98A59F · line #2A3530
+           ledger green #5DBF9D · record red #F0645A
   Type     UI in the computer's own sans (no downloads, so it works offline).
            Notes and note titles in a book serif, so a note reads like a page, not a chat.
   Layout   a narrow list of notes on the left, one calm reading column on the right (max 44rem),
@@ -15,32 +15,22 @@
            every action is a word, motion only answers a click or marks the live recording.
 */
 :root {
-  --paper: #f4f6f1;
-  --card: #ffffff;
-  --ink: #17231f;
-  --muted: #5c6a64;
-  --line: #dde3db;
-  --accent: #1d6b55;
-  --accent-ink: #ffffff;
-  --accent-soft: #e3efe9;
-  --rec: #c8362d;
-  --warn-bg: #fff6df;
-  --focus: #1d6b55;
+  --paper: #111815;
+  --card: #18211d;
+  --ink: #e8eee9;
+  --muted: #98a59f;
+  --line: #2a3530;
+  --accent: #5dbf9d;
+  --accent-ink: #0c1612;
+  --accent-soft: #1d2d27;
+  --rec: #f0645a;
+  --rec-ink: #1a0a08;
+  --warn-bg: #2d2813;
+  --focus: #5dbf9d;
   --serif: "Iowan Old Style", "Palatino Linotype", Charter, Georgia, "Times New Roman", serif;
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --r: 8px;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --paper: #111815; --card: #18211d; --ink: #e8eee9; --muted: #98a59f; --line: #2a3530;
-    --accent: #5dbf9d; --accent-ink: #0c1612; --accent-soft: #1d2d27; --rec: #f0645a; --rec-ink: #1a0a08;
-    --warn-bg: #2d2813; --focus: #5dbf9d;
-  }
-}
-:root[data-theme="dark"] {
-  --paper: #111815; --card: #18211d; --ink: #e8eee9; --muted: #98a59f; --line: #2a3530;
-  --accent: #5dbf9d; --accent-ink: #0c1612; --accent-soft: #1d2d27; --rec: #f0645a; --rec-ink: #1a0a08;
-  --warn-bg: #2d2813; --focus: #5dbf9d;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -273,9 +263,7 @@ summary { cursor: pointer; font-weight: 600; }
 /* display options (Settings > Display) */
 html[data-text="large"] { font-size: 19px; }
 html[data-text="xlarge"] { font-size: 22px; }
-html[data-contrast="high"] { --muted: #2b3833; --line: #7d8a84; --accent: #0f4d3b; --rec: #a8201a; --accent-soft: #cfe6dc; }
-@media (prefers-color-scheme: dark) { html[data-contrast="high"]:not([data-theme="light"]) { --muted: #d4ddd8; --line: #7f8e87; --accent: #8ae0c0; --rec: #ff8a82; --accent-soft: #254238; } }
-html[data-contrast="high"][data-theme="dark"] { --muted: #d4ddd8; --line: #7f8e87; --accent: #8ae0c0; --rec: #ff8a82; --accent-soft: #254238; }
+html[data-contrast="high"] { --muted: #d4ddd8; --line: #7f8e87; --accent: #8ae0c0; --rec: #ff8a82; --accent-soft: #254238; }
 html[data-contrast="high"] .btn, html[data-contrast="high"] .search, html[data-contrast="high"] .input { border-color: var(--muted); }
 .onboard { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 16px; margin-top: 24px; max-width: 34rem; display: grid; gap: 8px; }
 .onboard h2 { font-size: 1.05rem; }

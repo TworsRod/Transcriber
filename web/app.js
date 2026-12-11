@@ -217,7 +217,6 @@ const debouncedReload = debounce(() => reloadNote().then(() => { paintTranscript
 function applyDisplay(s) {
   const r = document.documentElement;
   r.dataset.text = s.ui_text || "normal"; if (s.ui_contrast) r.dataset.contrast = "high"; else delete r.dataset.contrast;
-  if (s.ui_theme === "light" || s.ui_theme === "dark") r.dataset.theme = s.ui_theme; else delete r.dataset.theme;
 }
 async function loadState() { S.state = await api("/api/state"); applyDisplay(S.state.settings); if (S.state.recovered.length) toast("A recording was cut short last time. The audio and text up to that point are saved in your notes.", "info", 12000); S.slideText = S.state.slide_status || ""; S.recordingId = S.state.recording; S.started = S.state.started || 0; S.paused = !!S.state.paused; S.pausedAt = S.state.elapsed; paintBanner(); paintPill(); }
 async function loadSessions() {
@@ -1061,7 +1060,6 @@ function settingsView() {
   </section>
   <section class="section" id="sec-display"><h2>Display</h2>
     <div class="field"><label for="ui_text">Text size</label>${sel("ui_text", [["normal", "Normal"], ["large", "Large"], ["xlarge", "Extra large"]], s.ui_text || "normal")}</div>
-    <div class="field"><label for="ui_theme">Colours</label>${sel("ui_theme", [["auto", "Match my computer"], ["light", "Light"], ["dark", "Dark"]], s.ui_theme || "auto")}</div>
     ${chk("ui_contrast", s.ui_contrast, "High contrast", "Darker text and stronger outlines.")}
   </section>
   <section class="section" id="sec-about"><h2>Updates & help</h2><p>Version ${esc(st.version)}</p>
@@ -1080,7 +1078,7 @@ function settingsView() {
   $("#lv-basic").onclick = () => setLevel("basic"); $("#lv-adv").onclick = () => setLevel("adv");
   { let lv = "basic"; try { lv = localStorage.getItem("lt-level") === "adv" ? "adv" : "basic"; } catch (e) { /* ignore */ } setLevel(lv); }
   const save = (key, getter) => { const el = $("#" + key); el.onchange = async () => { try { const r = await api("/api/settings", { body: { [key]: getter(el) } }); S.state.settings = r.settings; toast("Saved.", "info", 1200); } catch (e) { fail(e); } }; };
-  ["language", "notes_model", "whisper_model", "translate_model", "glossary", "template", "accent", "backup_dir", "ui_text", "ui_theme"].forEach((k) => save(k, (el) => el.value));
+  ["language", "notes_model", "whisper_model", "translate_model", "glossary", "template", "accent", "backup_dir", "ui_text"].forEach((k) => save(k, (el) => el.value));
   $("#tray").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("tray").then((ok) => { if (ok) toast("Done. The icon appears next time you open the app.", "info", 6000); else { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#auto_separate").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("separate").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#live_speakers").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("speakers").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
@@ -1146,7 +1144,7 @@ function settingsView() {
   $("#selftest").onclick = async () => { const b = $("#selftest"), o = $("#selftest-out"); b.disabled = true; o.innerHTML = `<li class="hint">Checking... the speed test can take a minute the first time.</li>`;
     try { const r = await api("/api/selftest", { body: {} }); o.innerHTML = r.results.map((x) => `<li><span><strong>${esc(x.name)}:</strong> ${x.ok ? "OK" : "Needs attention"}. ${esc(x.text)}</span></li>`).join(""); } catch (e) { o.innerHTML = ""; fail(e); } b.disabled = false; };
   applyDisplay(s);
-  ["ui_text", "ui_theme"].forEach((k) => { $("#" + k).addEventListener("change", (e) => applyDisplay({ ...S.state.settings, [k]: e.target.value })); });
+  ["ui_text"].forEach((k) => { $("#" + k).addEventListener("change", (e) => applyDisplay({ ...S.state.settings, [k]: e.target.value })); });
   $("#ui_contrast").addEventListener("change", (e) => applyDisplay({ ...S.state.settings, ui_contrast: e.target.checked }));
   api("/api/ai").then((a) => {
     $("#ai-installed").innerHTML = a.installed.map((m) => `<option value="${esc(m)}">`).join("");
