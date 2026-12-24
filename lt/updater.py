@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import config
+from . import config, recover
 
 # tests/ and tools/ are for building the app, and the ready-to-run download doesn't have them, so an update doesn't add them
 SKIP_DIRS = {".git", ".venv", "python", "__pycache__", ".github", ".previous", ".previous.new", "tests", "tools"}
@@ -82,16 +82,31 @@ def vtuple(v):
     return tuple(out)
 
 
-def remote_version(raw_base=None):
-    base = raw_base or f"https://raw.githubusercontent.com/{config.REPO}/{config.BRANCH}"
-    with _urlopen(f"{base}/VERSION") as r:
-        return r.read().decode().strip()
+def latest_tested(api_base=None):
+    """The newest change on the main branch that passed the automatic tests (.github/workflows/tests.yml), as (commit, version).
+    A change that fails them is never offered. Raises if GitHub can't say."""
+    api = api_base or f"https://api.github.com/repos/{config.REPO}"
+    try:
+        with _urlopen(f"{api}/actions/workflows/tests.yml/runs?branch={config.BRANCH}&event=push&status=success&per_page=1") as r:
+            sha = str(json.load(r)["workflow_runs"][0]["head_sha"])
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError("not a commit number")
+        with _urlopen(f"https://raw.githubusercontent.com/{config.REPO}/{sha}/VERSION") as r:
+            return sha, r.read().decode().strip()
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429):  # GitHub limits how often one internet address may ask
+            raise ConnectionError("GitHub is busy right now. Try again in an hour.") from e
+        raise
 
 
-def update_available(raw_base=None):
+def remote_version(api_base=None):
+    return latest_tested(api_base)[1]
+
+
+def update_available(api_base=None):
     """Returns the newer version string, or None. Never raises (no internet is fine)."""
     try:
-        remote = remote_version(raw_base)
+        remote = remote_version(api_base)
     except Exception:
         return None
     return remote if vtuple(remote) > vtuple(config.app_version()) else None
@@ -133,7 +148,7 @@ def _download(url, progress):
 def _apply_update(zip_url, app_dir, progress):
     from . import downloads
     app_dir = Path(app_dir) if app_dir else config.APP_DIR
-    url = zip_url or f"https://github.com/{config.REPO}/archive/refs/heads/{config.BRANCH}.zip"
+    url = zip_url or f"https://github.com/{config.REPO}/archive/{latest_tested()[0]}.zip"
     data = _download(url, progress)
     # Check the download is whole and is this app BEFORE touching anything.
     try:
@@ -209,13 +224,14 @@ def _apply_update(zip_url, app_dir, progress):
                 changed.append(str(rel))
         except Exception as e:  # a full disk, a file another program has locked: go back to exactly how it was
             try:
-                _restore(app_dir, stage, manifest)
+                recover.restore(app_dir, stage, manifest)
             except Exception:
                 raise RuntimeError(f"The update stopped half way ({e}) and the old files couldn't all be put back. "
                                    "Download the app again from its GitHub page (the steps are in the README). Your notes are safe.") from e
             shutil.rmtree(stage, ignore_errors=True)
             raise RuntimeError(f"The update stopped half way ({e}). Your old version was put back, nothing was lost.") from e
     shutil.rmtree(prev, ignore_errors=True)  # only now that the new files are all in place
+    (stage / "unconfirmed").touch()  # app.py removes this once the new version has started; until then it can undo it
     os.replace(stage, prev)
     return changed
 
@@ -226,19 +242,6 @@ def rollback_info(app_dir=None):
         return json.loads(((Path(app_dir) if app_dir else config.APP_DIR) / ".previous" / "manifest.json").read_text(encoding="utf-8"))["version"]
     except (OSError, ValueError, KeyError):
         return None
-
-
-def _restore(app_dir, prev, m):
-    """Put back the files an update replaced (the version number last) and remove the ones it added."""
-    root = app_dir.resolve()
-    for rel in sorted(m["replaced"], key=lambda r: r == "VERSION"):
-        dst = (app_dir / rel).resolve()
-        if root in dst.parents and (prev / "files" / rel).exists():
-            shutil.copy2(prev / "files" / rel, dst)
-    for rel in m["created"]:
-        dst = (app_dir / rel).resolve()
-        if root in dst.parents:
-            dst.unlink(missing_ok=True)
 
 
 def rollback(app_dir=None):
@@ -253,7 +256,7 @@ def rollback(app_dir=None):
             m["replaced"], m["created"], m["version"]
         except (OSError, ValueError, KeyError):
             raise RuntimeError("There's no earlier version saved to go back to.")
-        _restore(app_dir, prev, m)
+        recover.restore(app_dir, prev, m)
         shutil.rmtree(prev, ignore_errors=True)
         return m["version"]
     finally:

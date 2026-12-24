@@ -111,7 +111,7 @@ function connect() {
   es = new EventSource("/api/events");
   es.onopen = () => {  // fires on every reconnect too (sleep and wake): catch up, but don't rebuild a note page, or the box you're typing in vanishes
     const first = !opened; opened = true;
-    loadState().then(() => { loadSessions(); loadJobs(); loadDownloads(); if (first || !S.N) route(true); else reloadNote().then(paintAll); });
+    loadState().then(() => { loadSessions(); loadJobs(); loadDownloads(); if (first || !S.N) route(true); else reloadNote().then(paintAll); window.ltReady = true; });  // ltReady: see watchdog.js
   };
   es.onmessage = (e) => on(JSON.parse(e.data));
 }

@@ -323,6 +323,9 @@ class Handler(BaseHTTPRequestHandler):
             from . import updater
             try:
                 remote = updater.remote_version()
+            except ConnectionError as e:
+                print(f"Update check failed: {e!r}", file=sys.stderr)
+                raise ApiError(str(e))
             except Exception as e:
                 print(f"Update check failed: {e!r}", file=sys.stderr)  # goes to the shareable log
                 raise ApiError("Couldn't check for updates. Either you're offline or the project page isn't public. (Details are in the log under Settings, Updates & help.)")

@@ -13,14 +13,36 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import webbrowser
 from pathlib import Path
 
-from lt import tray, config, engine, maintenance, selfcheck, store, web
+APP_DIR = Path(__file__).resolve().parent
+_ENV = dict(os.environ)  # as it was at the start, for starting the previous version
+_instance_lock = None  # held for as long as the program runs
+
+
+def undo_broken_update():
+    """A freshly installed update that can't even start: put the previous version back and run that instead."""
+    from lt import recover  # nothing but the standard library, so it still works when the rest doesn't
+    version = recover.undo_unconfirmed(APP_DIR)
+    if not version:
+        return
+    print(f"The latest update couldn't start, so version {version} was put back.")
+    if _instance_lock:
+        _instance_lock.close()
+    sys.exit(subprocess.call([sys.executable, str(APP_DIR / "app.py")], cwd=str(APP_DIR), env=_ENV))
+
+
+try:
+    from lt import tray, config, engine, maintenance, recover, selfcheck, store, web
+except Exception:
+    traceback.print_exc()
+    undo_broken_update()
+    raise
 
 RUNNING = config.DATA_DIR / ".running.json"
-_instance_lock = None  # held for as long as the program runs
 
 
 def find_browser():
@@ -146,6 +168,7 @@ def main():
         open_window(url)
     print(f"Live Transcriber is running. If no window opened, go to:\n{url}\n"
           + ("(Close the window and it stays in the corner of the screen. Use its icon to quit.)" if icon else "(Close the window to quit.)"))
+    recover.confirm(APP_DIR)  # it started, so the last update is fine
     try:
         if icon is not None and sys.platform == "darwin":
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -172,4 +195,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        undo_broken_update()
+        raise

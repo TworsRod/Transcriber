@@ -95,7 +95,7 @@ The speech model is picked automatically for your computer. If text lags, Settin
 
 **Add a recording or transcript:** the links under the Start button transcribe an audio/video file (mp3, m4a, wav, mp4, mov...) or add a text/Word/PDF transcript to your notes.
 
-**Updating:** Settings > Check for updates > Update now, then quit and reopen. Your notes are never touched. (Needs the GitHub project to be public. If it's private, download the ZIP again, extract it over the old folder and run `install_windows.bat` / `install_mac.command`.)
+**Updating:** Settings > Check for updates > Update now, then quit and reopen. Your notes are never touched. The app only offers versions that passed its automatic tests, and if an update ever leaves the screen blank it offers to go back to the old one. (Needs the GitHub project to be public. If it's private, download the ZIP again, extract it over the old folder and run `install_windows.bat` / `install_mac.command`.)
 
 ## Speed
 

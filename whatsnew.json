@@ -1,5 +1,11 @@
 [
   {
+    "v": "2.46.0",
+    "items": [
+      "Safer updates: the app now only offers versions that passed its automatic tests. If an update can't start, it puts the old version back by itself, and if the window stays blank it offers a \"Go back\" button."
+    ]
+  },
+  {
     "v": "2.45.5",
     "items": [
       "Windows: pressing Stop after a microphone or speaker froze no longer fails with a \"file is in use\" error; what was recorded before it froze is saved as normal.",
