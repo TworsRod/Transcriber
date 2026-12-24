@@ -183,7 +183,7 @@ document.addEventListener("click", (e) => {
 });
 const jobPct = (j) => (j.pct != null ? j.pct : (m => (m ? +m[1] : null))(/(\d+)%/.exec(j.message || "")));
 const fmtLeft = (sec) => (sec == null ? "" : sec < 90 ? "about a minute left" : `about ${Math.round(sec / 60)} min left`);
-const JOB_LABEL = { polish: "Improving the transcript", offline: "Getting ready for offline", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", recipe: "Running a saved prompt", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating", benchmark: "Running the benchmark" };
+const JOB_LABEL = { polish: "Improving the transcript", offline: "Getting ready for offline", notes: "Writing notes", translate: "Translating", speakers: "Labelling speakers", study: "Making revision material", recipe: "Running a saved prompt", separate: "Separating overlapping voices", import: "Transcribing", gpu: "Setting up the graphics card", extras: "Downloading an add-on", chapters: "Finding chapters", pull: "Downloading the AI model", repair: "Repairing", update: "Updating" };
 async function loadJobs() { try { const r = await api("/api/jobs"); r.jobs.forEach((j) => { S.jobs[j.id] = j; }); paintRunning(); paintJobs(); } catch (e) { /* the list just stays as it was */ } }
 function paintRunning() {
   const el = $("#running"); if (!el) return;
@@ -216,8 +216,6 @@ function onJob(j) {
   }
   if (j.done) {
     if (j.error) fail(new Error(j.error));
-    if (j.kind === "benchmark" && !j.error && S.onBenchmark) S.onBenchmark(j.result);
-    if (j.kind === "benchmark" && j.error && S.onBenchmark) S.onBenchmark("The benchmark didn't finish: " + j.error);
     if (j.kind === "extras") { if (!j.error) toast(j.result, "info", 5000); if (S.extraWait) { S.extraWait(!j.error); S.extraWait = null; } }
     if (j.kind === "gpu") { if (!j.error) toast(j.result, "info", 12000); ["gpu-install", "gpu-remove"].forEach((i) => { const b = $("#" + i); if (b) b.disabled = false; }); if (S.onGpu) S.onGpu(); }
     if (j.kind === "offline") { if (!j.error) toast(j.result, "info", 8000); if (S.onOffline) S.onOffline(); }
@@ -608,8 +606,8 @@ function paintActions() {
   const N = S.N, d = N.data, el = $("#actions");
   const hasText = d.segments.length > 0, live = d.live;
   let h = "";
-  if (!live && hasText) h += `<div class="grp"><label class="grp-label" for="tpl">Style</label><select id="tpl" class="btn">${Object.entries(S.state.templates).map(([k, v]) => `<option value="${k}" ${k === (d.meta.template || S.state.settings.template) ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
-    <button class="btn ${d.notes.trim() ? "" : "btn-primary"}" id="mk" type="button" ${N.streaming ? "disabled" : ""}>${d.notes.trim() ? "Rewrite notes" : "Write notes"}</button></div>`;
+  if (!live && hasText && !d.notes.trim()) h += `<div class="grp"><label class="grp-label" for="tpl">Style</label><select id="tpl" class="btn">${Object.entries(S.state.templates).map(([k, v]) => `<option value="${k}" ${k === (d.meta.template || S.state.settings.template) ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+    <button class="btn btn-primary" id="mk" type="button" ${N.streaming ? "disabled" : ""}>Write notes</button></div>`;
   h += `<div class="grp grp-end">`;
   if (N.tab === "notes" && d.notes.trim() && !live) h += `<button class="btn" id="edit" type="button">${N.editing ? "Done" : "Edit"}</button>`;
   if (!live && hasText) h += `<button class="btn" id="share" type="button" aria-haspopup="true" aria-expanded="${N.menu === "share"}">Share</button>`;
@@ -636,8 +634,8 @@ function menuHtml() {
   const text = d.segments.length > 0;
   return `<div class="menu" role="menu" id="menu">
     ${grp("Study", [text && item("study", "Flashcards and questions"), text && item("recipe", "Run a saved prompt"), text && item("factcheck", "Check against slides")])}
-    ${grp("Transcript", [item("translate", "Translate"), d.has_audio && item("polish", "Improve transcript"), d.has_audio && item("speakers", "Label speakers"), d.has_audio && item("separate", "Separate overlapping voices")])}
-    ${grp("Notes", [d.notes.trim() && item("history", "Notes history")])}
+    ${grp("Transcript", [item("translate", "Translate"), d.has_audio && item("polish", "Improve transcript"), d.has_audio && item("speakers", "Label speakers")])}
+    ${grp("Notes", [text && d.notes.trim() && item("rewrite", "Rewrite notes"), d.notes.trim() && item("history", "Notes history")])}
     <hr>${d.has_audio ? `<button role="menuitem" data-p="delaudio" type="button">Delete audio, keep text</button>` : ""}<button role="menuitem" class="danger" data-p="delete" type="button">Delete note</button></div>`;
 }
 function bindMenu() {
@@ -669,21 +667,22 @@ function paintPanel() {
       <button class="btn btn-primary" id="do" type="button">Translate</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
       <span class="hint">${d.notes.trim() ? "Translates your notes." : "Translates the transcript, since there are no notes yet."} Needs the AI helper (Ollama) running.</span></div>`;
     $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/translate`, { body: { language: $("#lang").value } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+  } else if (N.panel === "rewrite") {
+    el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="rw-tpl">Note style</label><select id="rw-tpl">${Object.entries(S.state.templates).map(([k, v]) => `<option value="${k}" ${k === (d.meta.template || S.state.settings.template) ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
+      <button class="btn btn-primary" id="do" type="button" ${N.streaming ? "disabled" : ""}>Rewrite notes</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
+      <span class="hint">Writes the notes again from the transcript. The current ones are kept under More, Notes history.</span></div>`;
+    $("#do").onclick = async () => { try { await saveMeta({ template: $("#rw-tpl").value }); await api(`/api/session/${encodeURIComponent(N.id)}/make-notes`, { body: {} }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
   } else if (N.panel === "speakers") {
     el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="cnt">How many people spoke? (optional)</label><input id="cnt" type="text" inputmode="numeric" style="width:8rem" placeholder="Not sure"></div>
       <button class="btn btn-primary" id="do" type="button">Label speakers</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
+      <label class="check"><input type="checkbox" id="sep"><span>Also pull apart people talking over each other<small>Slower, with a 90 MB download the first time. It adds the words it recovers under each speaker, and isn't perfect in an echoey or noisy room.</small></span></label>
       <span class="hint">It listens to the saved audio and tags each line Speaker 1, Speaker 2 and so on. The first time it downloads about 35 MB. If two people got merged, run it again and enter how many people spoke.</span></div>`;
-    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/speakers`, { body: { count: $("#cnt").value.trim() } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
-  } else if (N.panel === "separate") {
-    el.innerHTML = `<div class="section"><div class="row"><button class="btn btn-primary" id="do" type="button">Separate overlapping voices</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
-      <span class="hint">Finds the moments where people talked at the same time, pulls each voice apart, and adds the words it recovers under each speaker. The rest of the transcript is left alone. It helps with overlaps but isn't perfect: in an echoey or noisy room some words can stay garbled or a trace of the other voice can remain. It runs on your computer, takes a minute or two for a meeting, and also labels speakers. The first time it downloads about 90 MB. Running it again replaces the earlier result.</span></div>`;
-    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/separate`, { body: {} }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
+    $("#do").onclick = async () => { try { await api(`/api/session/${encodeURIComponent(N.id)}/${$("#sep").checked ? "separate" : "speakers"}`, { body: { count: $("#cnt").value.trim() } }); N.panel = null; paintPanel(); } catch (e) { fail(e); } };
   } else if (N.panel === "polish") {
-    const pick = ["base", "tiny"].includes(S.state.auto_model) ? "small" : "turbo";
-    el.innerHTML = `<div class="section"><div class="row"><div class="field"><label for="pm">Listen again with</label><select id="pm">${["small", "turbo", "medium", "distil-large-v3"].map((m) => `<option ${m === pick ? "selected" : ""}>${m}</option>`).join("")}</select></div>
-      <button class="btn btn-primary" id="do" type="button">Improve transcript</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
-      <span class="hint">Re-listens to the saved audio with a more accurate model, after the lecture. It takes a while, and turbo or medium download 1 to 1.5 GB the first time. Speaker labels are cleared, and the old transcript is kept as a backup file.</span></div>`;
-    $("#do").onclick = async () => { try { const j = await api(`/api/session/${encodeURIComponent(N.id)}/polish`, { body: { model: $("#pm").value } }); if (j && j.id) { S.jobs[j.id] = j; paintRunning(); } N.panel = null; paintPanel(); paintJobs(); } catch (e) { fail(e); } };
+    const model = ["base", "tiny"].includes(S.state.auto_model) ? "small" : "turbo";  // the most accurate this computer can manage
+    el.innerHTML = `<div class="section"><div class="row"><button class="btn btn-primary" id="do" type="button">Improve transcript</button><button class="btn-text quiet" id="no" type="button">Cancel</button></div>
+      <span class="hint">Listens to the saved audio again with a more accurate speech model. It takes a while, and the first time may download up to 1.6 GB. Speaker labels are cleared, and the old transcript is kept as a backup file.</span></div>`;
+    $("#do").onclick = async () => { try { const j = await api(`/api/session/${encodeURIComponent(N.id)}/polish`, { body: { model } }); if (j && j.id) { S.jobs[j.id] = j; paintRunning(); } N.panel = null; paintPanel(); paintJobs(); } catch (e) { fail(e); } };
   } else if (N.panel === "history") {
     el.innerHTML = `<div class="section"><h2>Notes history</h2><ul class="files" id="vers"><li class="hint">Loading...</li></ul><button class="btn-text quiet" id="no" type="button">Close</button></div>`;
     api(`/api/session/${encodeURIComponent(N.id)}/versions`).then((r) => {
@@ -1010,7 +1009,7 @@ function bindResults(el, list, again) {
 async function modulesView() {
   view.innerHTML = `<div class="page"><h1 class="page-title">Modules</h1><p class="lede">Add the lecturer's slides or documents for a module. The app learns the names and jargon, so they're spelled right when you record, and it uses the slides when you ask questions.</p><div id="mods"><p class="hint">Loading...</p></div>
     <form class="row" id="newmod" style="margin-top:14px"><label class="sr" for="nm">New module name</label><input class="input" id="nm" style="max-width:16rem" placeholder="Module name, e.g. ACC201"><button class="btn" type="submit">Add module</button></form></div>`;
-  $("#newmod").onsubmit = (e) => { e.preventDefault(); const n = $("#nm").value.trim(); if (!n) return; (S.extraModules = S.extraModules || new Set()).add(n); $("#nm").value = ""; paintModules(); };
+  $("#newmod").onsubmit = (e) => { e.preventDefault(); const n = $("#nm").value.trim(); if (!n) return; (S.extraModules = S.extraModules || new Set()).add(n); (S.openModules = S.openModules || new Set()).add(n); $("#nm").value = ""; paintModules(); };
   paintModules();
 }
 async function paintModules() {
@@ -1020,15 +1019,18 @@ async function paintModules() {
   for (const n of S.extraModules || []) if (!list.find((m) => m.name === n)) list.push({ name: n, files: [], terms: 0 });
   const el = $("#mods"); if (!el) return;
   if (!list.length) { el.innerHTML = `<div class="empty"><h3>No modules yet.</h3><p>Add one below, then drop in its slides.</p></div>`; return; }
-  el.innerHTML = list.map((m, i) => `<section class="module" data-n="${esc(m.name)}"><h2>${esc(m.name)}</h2>
+  const open = S.openModules = S.openModules || new Set();  // which ones stay open when the list repaints
+  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  el.innerHTML = list.map((m, i) => `<details class="module" data-n="${esc(m.name)}" ${open.has(m.name) ? "open" : ""}><summary><h2>${esc(m.name)}</h2> <span class="hint">${count(m.files.length, "file")}, ${count(m.terms, "term")}</span></summary><div class="module-body">
     <ul class="files">${m.files.map((f) => `<li><span>${esc(f)}</span><button class="btn-text quiet" data-rm="${esc(f)}" type="button">Remove</button></li>`).join("") || `<li class="hint">No files yet.</li>`}</ul>
     <label class="drop" data-drop="${i}">Drop slides here, or <span class="btn-text">choose files</span><input type="file" multiple hidden accept=".pdf,.pptx,.docx,.txt,.md"></label>
     <div class="field"><label for="t${i}">Key terms (${m.terms})</label><textarea id="t${i}" data-terms placeholder="Names, standards and jargon, separated by commas"></textarea><span class="hint">Edit freely. These help the app spell things right.</span></div>
     <div class="row"><button class="btn" data-ai type="button">Find more terms with AI</button></div>
     <div class="field" data-rc hidden><label for="rc${i}">Saved prompt for the whole module</label><div class="row">${recipeSelect("rc" + i, recipes)}<button class="btn" data-run type="button">Run on all ${esc(m.name)} notes</button></div>
-      <span class="hint">Runs over every note in this module, oldest first, then merges the answer into one. Long modules take a while. Needs the AI helper (Ollama) running.</span><div data-results></div></div></section>`).join("");
+      <span class="hint">Runs over every note in this module, oldest first, then merges the answer into one. Long modules take a while. Needs the AI helper (Ollama) running.</span><div data-results></div></div></div></details>`).join("");
   el.querySelectorAll(".module").forEach(async (sec) => {
     const name = sec.dataset.n, base = `/api/modules/${encodeURIComponent(name)}`;
+    sec.ontoggle = () => (sec.open ? open.add(name) : open.delete(name));
     try { sec.querySelector("[data-terms]").value = (await api(base)).terms.join(", "); } catch (e) { /* new module */ }
     sec.querySelector("[data-terms]").onchange = (e) => api(base + "/terms", { body: { terms: e.target.value } }).then(() => toast("Saved.", "info", 1500)).catch(fail);
     sec.querySelector("[data-ai]").onclick = () => api(base + "/suggest-terms", { body: {} }).then(() => toast("Looking for more terms...")).catch(fail);
@@ -1057,14 +1059,14 @@ function settingsView() {
   <div class="seg" role="group" aria-label="How much to show"><button class="btn" id="lv-basic" type="button" aria-pressed="true">Basic</button><button class="btn" id="lv-adv" type="button" aria-pressed="false">Advanced</button></div>
   <nav class="jump" aria-label="Jump to a settings group">${sections.map(([id, l, lv]) => `<button class="btn-text" type="button" data-jump="${id}" ${lv ? `data-level="${lv}"` : ""}>${l}</button>`).join("")}</nav>
   <section class="section" id="sec-recording"><h2>Recording</h2>
+    <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button><span class="hint">Checks your microphone, computer audio (it plays a short ping, so turn your volume up), the notes AI and speed. Speak while it runs.</span></div><ul class="files" id="selftest-out" aria-live="polite"></ul>
     <div class="field"><label for="language">Language being spoken</label>${sel("language", st.languages.map((l) => [l, l]), s.language)}</div>
     <div class="field"><label for="accent">Accent</label>${sel("accent", [["", "Standard"], ["singapore", "Singapore English (Singlish)"], ["vietnamese", "Vietnamese-accented English"]], s.accent || "")}<span class="hint">Tells the speech model what accent to expect. Applies from your next recording.</span></div>
     ${chk("live_typing", s.live_typing, "Show words as they're spoken", "Turns itself off if your computer can't keep up.")}
     <div class="field"><label for="glossary">Words to listen for</label><textarea id="glossary" placeholder="Names and jargon, separated by commas">${esc(s.glossary || "")}</textarea><span class="hint">Used for every recording. Module slides add to it.</span></div>
     <h3>Other languages</h3>
-    ${chk("live_translate", s.live_translate, "Translate other languages into English as I go", "English stays as it is. Translations are rough, so treat them as a guide.", "When a lecture switches language, such as into Vietnamese, that stretch is translated and marked with a small globe. Hover over it to see the original words. It needs a second speech model (turbo can't translate), which uses about 0.5 GB more memory and makes those lines appear a little later.")}
-    <div data-level="adv"><div class="field"><label for="translate_model">Translator quality</label>${sel("translate_model", [["small", "Small (faster, rougher)"], ["medium", "Medium (better, 1.5 GB more memory)"]], s.translate_model || "small")}<span class="hint">Only used by the setting above. Small is the safe choice on 8 GB.</span></div></div>
-    ${chk("translate_to_en", s.translate_to_en, "Translate speech into English", "For lectures in another language. Set the language above to match.")}
+    ${chk("translate_to_en", s.translate_to_en, "Translate into English", "With Language set to English or Auto-detect, only the parts spoken in another language are translated. With another language set, everything is.", "Translations are rough, so treat them as a guide. In an English lecture, a translated part is marked with a small globe: hover over it to see the original words. Turbo can't translate, so a second speech model does that, using about 0.5 GB more memory.")}
+    <div data-level="adv"><div class="field"><label for="translate_model">Translator quality</label>${sel("translate_model", [["small", "Small (faster, rougher)"], ["medium", "Medium (better, 1.5 GB more memory)"]], s.translate_model || "small")}<span class="hint">For the English and Auto-detect case above. Small is the safe choice on 8 GB.</span></div></div>
     <div data-level="adv"><h3>Voices and noise</h3>
     ${chk("live_speakers", s.live_speakers, "Show speaker labels while recording", "Labels each voice Speaker 1, 2 and so on. Needs a small download.", "Click a label to rename it. It switches itself off if your computer can't keep up. When you stop, a fuller pass runs and keeps your names.")}
     ${chk("auto_separate", s.auto_separate, "Separate overlapping voices after recording", "Pulls apart people talking over each other once you stop.", "Needs a download of about 90 MB and takes a minute or two per meeting. Notes may be written before it finishes, so make them again afterwards.")}
@@ -1073,14 +1075,11 @@ function settingsView() {
   <section class="section" id="sec-speed"><h2>Accuracy & speed</h2>
     <div class="field"><label for="whisper_model">Speech model</label>${sel("whisper_model", [["auto", `Automatic (${st.auto_model})`], ...st.models.map((m) => [m, (st.model_labels || {})[m] || m])], s.whisper_model)}
     <span class="hint">Automatic is fine. For accented English, pick turbo.</span>${more("Automatic picks a model that keeps up on this computer and rechecks its speed after your first recording. Turbo is the most accurate but downloads about 1.6 GB the first time and can lag on an older laptop. If the text lags, pick small or base.")}</div>
-    ${chk("battery_mode", s.battery_mode, "Battery mode", "Uses the smaller speech model while unplugged.", "Less accurate with accents. It switches back when you plug in. Download the small model first, using Ready for offline? below.")}
-    <div data-level="adv">${chk("battery_saver", s.battery_saver !== false, "Go easy on the battery", "Live typing updates less often when unplugged.")}
-    <div class="field"><label for="use_gpu">Graphics card</label>${sel("use_gpu", [["auto", "Use my NVIDIA card if it works"], ["off", "Always use the processor"]], s.use_gpu || "auto")}<span class="hint" id="gpu-sum"></span>
+    ${chk("battery_mode", s.battery_mode, "Battery mode", "Uses the smaller speech model while unplugged. Live typing is always gentler on battery.", "Less accurate with accents. It switches back when you plug in. Download the small model first, using Ready for offline? below.")}
+    <div data-level="adv"><div class="field"><label for="use_gpu">Graphics card</label>${sel("use_gpu", [["auto", "Use my NVIDIA card if it works"], ["off", "Always use the processor"]], s.use_gpu || "auto")}<span class="hint" id="gpu-sum"></span>
       <div class="row"><button class="btn" id="gpu-install" type="button" hidden>Install GPU support (about 1 GB)</button><button class="btn" id="gpu-remove" type="button" hidden>Remove GPU support</button></div></div>
     ${st.fast_mac_here ? `<div class="field"><label for="fast_mac">Mac speech engine</label>${sel("fast_mac", [["auto", "Use the fast Apple Silicon engine"], ["off", "Always use the standard engine"]], s.fast_mac || "auto")}<span class="hint">Same accuracy, much quicker on Apple chips. Falls back by itself if it can't start.</span></div>` : ""}
-    <div class="row"><button class="btn" id="bench" type="button">Run benchmark</button><span class="hint">Times the model on generated noise, never your recordings.</span></div>
-    <textarea class="input" id="share-out" rows="6" readonly hidden aria-label="Result to share"></textarea>
-    <div class="row"><button class="btn" id="copy-out" type="button" hidden>Copy result</button></div></div>
+    </div>
   </section>
   <section class="section" id="sec-notes"><h2>Notes & AI</h2>
     <div class="field"><label for="template">Default note style</label>${sel("template", Object.entries(st.templates), s.template)}<span class="hint">Lecture adds exam points. Meeting lists decisions. Change it per note any time.</span></div>
@@ -1088,9 +1087,9 @@ function settingsView() {
     ${chk("auto_notes", s.auto_notes !== false, "Write notes when I stop recording", "Needs Ollama running.")}
     ${chk("slide_notes", s.slide_notes !== false, "Follow the lecturer's slide order", "Uses the module's slides when it has them.")}
     ${chk("auto_chapters", s.auto_chapters !== false, "Split long recordings into chapters", "Needs the notes AI.")}
-    <div data-level="adv"><div class="field"><label for="live_notes_min">Also write notes while recording</label>${sel("live_notes_min", [[0, "Off"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [15, "Every 15 minutes"]], s.live_notes_min)}<span class="hint">Needs a fast computer.</span></div>
     <div class="field"><label for="notes_model">AI model for notes</label><input id="notes_model" type="text" value="${esc(s.notes_model)}" list="ai-installed"><datalist id="ai-installed"></datalist><span class="hint" id="ai-hint">Checking your computer...</span>
-      <div class="row"><button class="btn" id="ai-pull" type="button" hidden>Download and use</button></div></div></div>
+      <div class="row"><button class="btn" id="ai-pull" type="button" hidden>Download and use</button></div></div>
+    <div data-level="adv"><div class="field"><label for="live_notes_min">Also write notes while recording</label>${sel("live_notes_min", [[0, "Off"], [5, "Every 5 minutes"], [10, "Every 10 minutes"], [15, "Every 15 minutes"]], s.live_notes_min)}<span class="hint">Needs a fast computer.</span></div></div>
   </section>
   <section class="section" id="sec-study"><h2>Study tools</h2>
     <h3>Note styles</h3><p class="hint">The headings the AI writes your notes under. Edit these or add your own.</p><div id="styles"></div><div class="row"><button class="btn" id="st-add" type="button">Add a style</button></div>
@@ -1111,10 +1110,10 @@ function settingsView() {
     <span class="hint">Can't be undone. Settings and downloaded models stay.</span></section>
   <section class="section" id="sec-advanced" data-level="adv"><h2>Advanced</h2>
     ${chk("tray", s.tray !== false, "Keep an icon in the corner of the screen", "Start and stop recording from the tray or menu bar. Applies next time you open the app.")}
-    <h3>Test my setup</h3><p class="hint">Checks your microphone, computer audio (it plays a short ping, so turn your volume up), the notes AI and speed. Speak while it runs.</p>
-    <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul>
     <h3>Fixes</h3>
     <div class="row"><button class="btn" id="copy-log" type="button">Copy error log</button><span class="hint">Personal details removed first.</span></div>
+    <textarea class="input" id="share-out" rows="6" readonly hidden aria-label="Error log"></textarea>
+    <div class="row"><button class="btn" id="copy-out" type="button" hidden>Copy again</button></div>
     <div class="row"><button class="btn" id="repair" type="button">Repair the app</button><span class="hint">Reinstalls the app's parts. Your notes aren't touched. Needs internet.</span></div>
     <h3>Move settings</h3>
     <div class="row"><button class="btn" id="save-settings" type="button">Save settings</button><button class="btn" id="export-settings" type="button">Export settings</button><button class="btn" id="import-settings" type="button">Import settings</button><input type="file" id="import-file" accept=".json,application/json" hidden></div>
@@ -1145,7 +1144,7 @@ function settingsView() {
   $("#tray").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("tray").then((ok) => { if (ok) toast("Done. The icon appears next time you open the app.", "info", 6000); else { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#auto_separate").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("separate").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
   $("#live_speakers").addEventListener("change", (e) => { if (e.target.checked) ensureExtra("speakers").then((ok) => { if (!ok) { e.target.checked = false; e.target.dispatchEvent(new Event("change")); } }); });
-  ["live_speakers", "auto_separate", "live_typing", "translate_to_en", "live_translate", "auto_improve", "auto_notes", "slide_notes", "auto_chapters", "battery_saver", "battery_mode", "tray", "reduce_noise", "ui_contrast", "home_ripple", "check_updates"].forEach((k) => save(k, (el) => el.checked));
+  ["live_speakers", "auto_separate", "live_typing", "translate_to_en", "auto_improve", "auto_notes", "slide_notes", "auto_chapters", "battery_mode", "tray", "reduce_noise", "ui_contrast", "home_ripple", "check_updates"].forEach((k) => save(k, (el) => el.checked));
   save("live_notes_min", (el) => +el.value);
   $("#save-settings").onclick = () => api("/api/settings/save", { body: {} }).then(() => toast("Settings saved for this computer.")).catch(fail);
   $("#export-settings").onclick = () => api("/api/settings/export").then((d) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" })); a.download = "live-transcriber-settings.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast("Settings exported."); }).catch(fail);
@@ -1160,35 +1159,35 @@ function settingsView() {
     const text = (x) => Array.isArray(x.sections) ? x.sections.join("\n") : x.sections;
     const canDel = (x) => x.id && (!x.builtin || x.edited);
     const drawStyles = () => {
-      $("#styles").innerHTML = tpl.map((x, i) => `<div class="recipe" data-i="${i}"><div class="field"><label for="sn${i}">Style name</label><input id="sn${i}" data-f="name" type="text" maxlength="80" value="${esc(x.name)}"></div>
+      $("#styles").innerHTML = tpl.map((x, i) => `<details class="recipe-row"><summary>${esc(x.name || "New style")}</summary><div class="recipe" data-i="${i}"><div class="field"><label for="sn${i}">Style name</label><input id="sn${i}" data-f="name" type="text" maxlength="80" value="${esc(x.name)}"></div>
         <div class="field"><label for="ss${i}">Headings, one per line</label><textarea id="ss${i}" data-f="sections" rows="6" placeholder="For example:&#10;Summary (2-4 sentences)&#10;Key points&#10;Questions to follow up">${esc(text(x))}</textarea><span class="hint">The notes get one heading per line, in this order. A hint in brackets, like (2-4 sentences), tells the AI how to fill it.</span></div>
-        <div class="row" data-undo ${canDel(x) ? "" : "hidden"}><button class="btn-text quiet" data-del type="button">${x.builtin ? "Put back the original" : "Delete this style"}</button></div></div>`).join("");
+        <div class="row" data-undo ${canDel(x) ? "" : "hidden"}><button class="btn-text quiet" data-del type="button">${x.builtin ? "Put back the original" : "Delete this style"}</button></div></div></details>`).join("");
       document.querySelectorAll("#styles .recipe").forEach((box) => {
         const x = tpl[+box.dataset.i];
         const save = () => { if (!x.name.trim() || !text(x).trim()) return;
           api("/api/prompts/templates", { body: { id: x.id, name: x.name, sections: text(x) } }).then((o) => { x.id = o.id; x.edited = !!x.builtin; box.querySelector("[data-undo]").hidden = !canDel(x); refreshStyles(o.templates); toast("Saved.", "info", 1200); }).catch(fail); };
-        box.querySelectorAll("[data-f]").forEach((f) => f.onchange = () => { x[f.dataset.f] = f.value; save(); });
+        box.querySelectorAll("[data-f]").forEach((f) => f.onchange = () => { x[f.dataset.f] = f.value; box.parentElement.querySelector("summary").textContent = x.name || "New style"; save(); });
         box.querySelector("[data-del]").onclick = () => api(`/api/prompts/templates/${encodeURIComponent(x.id)}`, { method: "DELETE" }).then((o) => { tpl = o.templates; refreshStyles(tpl); drawStyles(); }).catch(fail);
       });
     };
     drawStyles();
-    $("#st-add").onclick = () => { tpl.push({ id: "", name: "", sections: "", builtin: false, edited: false }); drawStyles(); const l = document.querySelectorAll("#styles input[data-f=name]"); if (l.length) l[l.length - 1].focus(); };
+    $("#st-add").onclick = () => { tpl.push({ id: "", name: "", sections: "", builtin: false, edited: false }); drawStyles(); const row = $("#styles").lastElementChild; row.open = true; row.querySelector("input").focus(); };
   }).catch(() => {});
   api("/api/prompts").then((r) => {
     let rec = r.recipes;
     const save = () => { const ok = rec.filter((x) => x.name.trim() && x.prompt.trim()); api("/api/prompts/recipes", { body: { recipes: ok } }).then((o) => { ok.forEach((x, i) => { if (o.recipes[i]) x.id = o.recipes[i].id; }); toast("Saved.", "info", 1200); }).catch(fail); };
     const draw = () => {
-      $("#recipes").innerHTML = rec.map((x, i) => `<div class="recipe" data-i="${i}"><div class="field"><label for="rn${i}">Name</label><input id="rn${i}" data-f="name" type="text" maxlength="80" value="${esc(x.name)}"></div>
+      $("#recipes").innerHTML = rec.map((x, i) => `<details class="recipe-row"><summary>${esc(x.name || "New prompt")}</summary><div class="recipe" data-i="${i}"><div class="field"><label for="rn${i}">Name</label><input id="rn${i}" data-f="name" type="text" maxlength="80" value="${esc(x.name)}"></div>
         <div class="field"><label for="rp${i}">What to do</label><textarea id="rp${i}" data-f="prompt" maxlength="4000" placeholder="For example: List every formula and give one line on when to use it.">${esc(x.prompt)}</textarea></div>
-        <div class="row"><button class="btn-text quiet" data-del type="button">Delete this prompt</button></div></div>`).join("") || `<p class="hint">No saved prompts yet.</p>`;
+        <div class="row"><button class="btn-text quiet" data-del type="button">Delete this prompt</button></div></div></details>`).join("") || `<p class="hint">No saved prompts yet.</p>`;
       document.querySelectorAll("#recipes .recipe").forEach((box) => {
         const x = rec[+box.dataset.i];
-        box.querySelectorAll("[data-f]").forEach((f) => f.onchange = () => { x[f.dataset.f] = f.value; save(); });
+        box.querySelectorAll("[data-f]").forEach((f) => f.onchange = () => { x[f.dataset.f] = f.value; box.parentElement.querySelector("summary").textContent = x.name || "New prompt"; save(); });
         box.querySelector("[data-del]").onclick = () => { rec.splice(+box.dataset.i, 1); draw(); save(); };
       });
     };
     draw();
-    $("#rc-add").onclick = () => { rec.push({ id: "", name: "", prompt: "" }); draw(); const l = document.querySelectorAll("#recipes input[data-f=name]"); if (l.length) l[l.length - 1].focus(); };
+    $("#rc-add").onclick = () => { rec.push({ id: "", name: "", prompt: "" }); draw(); const row = $("#recipes").lastElementChild; row.open = true; row.querySelector("input").focus(); };
   }).catch(() => {});
   const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
   const usage = () => api("/api/storage").then((u) => { $("#usage").innerHTML = `<b>Audio recordings</b><span>${mb(u.audio)}</span><b>Transcripts and notes</b><span>${mb(u.text)}</span><b>Course materials</b><span>${mb(u.materials)}</span><b>Notes saved</b><span>${u.notes}</span>`; }).catch(() => {});
@@ -1235,8 +1234,6 @@ function settingsView() {
   const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast("Copied. Paste it into a message.", "info", 3000); } catch { toast("Couldn't copy. Select the text and copy it yourself.", "error"); } };
   save("use_gpu", (el) => el.value);
   if ($("#fast_mac")) save("fast_mac", (el) => el.value);
-  $("#bench").onclick = () => { $("#bench").disabled = true; api("/api/benchmark", { body: {} }).catch((e) => { fail(e); $("#bench").disabled = false; }); };
-  S.onBenchmark = (text) => { $("#bench").disabled = false; shown(text); };
   $("#copy-out").onclick = () => copy($("#share-out").value);
   $("#copy-log").onclick = async () => { try { const r = await api("/api/errorlog"); shown(r.text); copy(r.text); } catch (e) { fail(e); } };
   $("#repair").onclick = () => { $("#repair").disabled = true; api("/api/repair", { body: {} }).catch((e) => { fail(e); $("#repair").disabled = false; }); };

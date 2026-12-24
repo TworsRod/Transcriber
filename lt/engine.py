@@ -15,15 +15,14 @@ from . import audio
 from .config import SAMPLE_RATE
 
 # Bigger = more accurate but slower. "small" is a good default on a normal laptop CPU.
-# "turbo" and "distil-large-v3" are the most accurate but need a stronger computer
-# (they cannot translate; distil-large-v3 is English only).
-WHISPER_MODELS = ["tiny", "base", "small", "turbo", "distil-large-v3", "medium"]
-NO_TRANSLATE_MODELS = {"turbo", "distil-large-v3"}
+# "turbo" is the most accurate but needs a stronger computer, and it cannot translate.
+WHISPER_MODELS = ["tiny", "base", "small", "turbo", "medium"]
+NO_TRANSLATE_MODELS = {"turbo"}
 # What the Settings list shows. "turbo" is Whisper large-v3-turbo: the best fit for accented English and lectures.
 MODEL_LABELS = {
     "tiny": "tiny (fastest, least accurate)", "base": "base (fast)", "small": "small (balanced)",
     "turbo": "turbo (best for accents and lectures, about 1.6 GB, needs a strong computer)",
-    "distil-large-v3": "distil-large-v3 (English only, about 1.5 GB)", "medium": "medium (accurate but slow, about 1.5 GB)",
+    "medium": "medium (accurate but slow, about 1.5 GB)",
 }
 LANGUAGES = {
     "Auto-detect": None, "English": "en", "Chinese": "zh", "Malay": "ms",
@@ -135,8 +134,8 @@ def unload_if_idle(minutes=15):
 
 
 # Rough download sizes in MB, so the pop-up can show how far along a first-time download is.
-MODEL_MB = {"tiny": 75, "base": 145, "small": 485, "medium": 1530, "turbo": 1620, "distil-large-v3": 1510}
-MODEL_FOLDER = {"turbo": "faster-whisper-large-v3-turbo", "distil-large-v3": "faster-distil-whisper-large-v3"}
+MODEL_MB = {"tiny": 75, "base": 145, "small": 485, "medium": 1530, "turbo": 1620}
+MODEL_FOLDER = {"turbo": "faster-whisper-large-v3-turbo"}
 
 
 def _model_roots(name):
@@ -328,7 +327,7 @@ class Engine:
         self.on_status("Listening...")
 
     def _get_translator(self, main_name):
-        """The model that translates other languages into English. The main model does it itself when it can (turbo and distil can't)."""
+        """The model that translates other languages into English. The main model does it itself when it can (turbo can't)."""
         try:
             if main_name not in NO_TRANSLATE_MODELS:
                 self.translator = self.model

@@ -74,7 +74,7 @@ Open **Live Transcriber** from your Desktop. It opens in its own clean window (u
 3. Press **Stop**. The notes write themselves (needs Ollama) and stream onto the page.
 4. Click a time in the transcript to replay the audio from that point.
 
-Each note has **Notes** and **Transcript** tabs, plus **Write notes / Rewrite notes**, **Edit**, **Share** (Word, PDF, Markdown for Notion, copy) and **More** (Translate, Label speakers, Delete). **Ask about this note** at the bottom answers from your transcripts. **Ask your notes** (bottom left) searches everything. **Modules** is where you add a lecturer's slides so names and jargon are spelled right. **Settings** holds everything else: language, speech model, AI model, live notes, updates, help.
+Each note has **Notes** and **Transcript** tabs, plus **Write notes** (once there are notes, **Edit**), **Share** (Word, PDF, Markdown for Notion, copy) and **More** (Rewrite notes, Improve transcript, Translate, Label speakers, Delete). **Ask about this note** at the bottom answers from your transcripts. **Ask your notes** (bottom left) searches everything. **Modules** is where you add a lecturer's slides so names and jargon are spelled right. **Settings** holds everything else: language, speech model, AI model, live notes, updates, help.
 
 The speech model is picked automatically for your computer. If text lags, Settings > Accuracy and speed > choose `base` or `tiny`; for more accuracy on a strong computer try `turbo`.
 

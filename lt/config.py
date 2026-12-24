@@ -32,7 +32,6 @@ DEFAULT_SETTINGS = {
     "module": "",
     "glossary": "",
     "translate_to_en": False,
-    "live_translate": False,
     "translate_model": "small",
     "live_typing": True,
     "live_speakers": False,
@@ -43,7 +42,6 @@ DEFAULT_SETTINGS = {
     "auto_improve": False,
     "auto_notes": True,
     "template": "lecture",
-    "battery_saver": True,
     "battery_mode": False,
     "bench_model": "",
     "accent": "",
@@ -69,7 +67,7 @@ DEFAULT_SETTINGS = {
 
 # Things that belong to one computer (its devices, graphics card, installed models, folders, screen). Everything else is shared.
 DEVICE_KEYS = {"whisper_model", "notes_model", "use_gpu", "fast_mac", "bench_model", "gpu_libs_installed", "backup_dir", "use_computer", "use_mic",
-               "tray", "battery_saver", "battery_mode", "translate_model", "capture_slides", "reduce_noise", "live_typing", "live_speakers", "auto_separate", "ui_text", "ui_contrast",
+               "tray", "battery_mode", "translate_model", "capture_slides", "reduce_noise", "live_typing", "live_speakers", "auto_separate", "ui_text", "ui_contrast",
                "ui_theme", "home_ripple", "onboarded", "seen_version", "selfcheck_at"}
 _machine = []
 
@@ -122,6 +120,10 @@ def load_settings():
     s.update({k: v for k, v in raw.items() if k != "per_device"})
     if isinstance(mine, dict):
         s.update(mine)
+    if s.pop("live_translate", None) is True:  # the two translate switches became one
+        s["translate_to_en"] = True
+    if s.get("whisper_model") == "distil-large-v3":  # no longer offered
+        s["whisper_model"] = "turbo"
     return s
 
 

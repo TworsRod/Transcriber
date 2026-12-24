@@ -366,11 +366,6 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError("Stop recording first.")
             from . import repair
             return self._json(a.start_job("repair", "", repair.run))
-        if parts == ["benchmark"] and m == "POST":
-            if a.recording:
-                raise ApiError("Stop recording first.")
-            return self._json(a.start_job("benchmark", "", lambda progress: diag.format_benchmark(
-                diag.run_benchmark(a.resolve_model(False), progress))))
         if parts == ["errorlog"] and m == "GET":
             extra = [n for n in self._module_names()]
             try:
@@ -740,7 +735,9 @@ class Handler(BaseHTTPRequestHandler):
             extras.need("separate")
             from . import separate
             model, lang, glossary = a.resolve_model(False), s.meta.get("language"), a.glossary(s.meta.get("module", ""))
-            return self._json(a.start_job("separate", sid, lambda progress: separate.separate_session(s, model, lang, glossary, progress)))
+            n = self._body_json().get("count")
+            n = int(n) if str(n or "").isdigit() and int(n) > 0 else None
+            return self._json(a.start_job("separate", sid, lambda progress: separate.separate_session(s, model, lang, glossary, progress, num_speakers=n)))
         if rest == ["rename-speaker"] and m == "POST":
             b = self._body_json()
             if b.get("source") is not None:  # a line with no speaker yet: name everyone heard on that input
@@ -854,7 +851,7 @@ class Handler(BaseHTTPRequestHandler):
         from .importer import import_file
         s = a.settings
         lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
-        translate = bool(s.get("translate_to_en"))
+        translate = bool(s.get("translate_to_en")) and lang != "en"
         sess = store.Session.create(module=module, title=title, source="import", language=lang)
         model = a.resolve_model(translate)
         glossary = a.glossary(module)
@@ -918,7 +915,7 @@ class Handler(BaseHTTPRequestHandler):
         s = a.settings
         module = (s.get("module") or "").strip()
         lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
-        translate = bool(s.get("translate_to_en"))
+        translate = bool(s.get("translate_to_en")) and lang != "en"
         sess = store.Session.create(module=module, title="YouTube lecture", source="import", language=lang)
         model = a.resolve_model(translate)
         glossary = a.glossary(module)

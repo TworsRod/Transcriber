@@ -223,7 +223,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 details { border: 1px solid var(--line); border-radius: var(--r); background: var(--card); padding: 12px 16px; }
 details + details { margin-top: 8px; }
 summary { cursor: pointer; font-weight: 600; }
-.module { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 16px; display: grid; gap: 12px; margin-bottom: 12px; }
+.module { margin-bottom: 12px; }
+.module summary h2 { display: inline; font-size: 1.05rem; margin-right: 8px; }
+.module-body { display: grid; gap: 12px; padding-top: 12px; }
 .cards { list-style: none; margin: 8px 0 0; padding: 0; }
 .cards li { margin-bottom: 6px; }
 .cards summary { cursor: pointer; }
@@ -236,6 +238,7 @@ summary { cursor: pointer; font-weight: 600; }
 .points .time { font-variant-numeric: tabular-nums; color: var(--muted); background: none; border: 0; padding: 0; cursor: default; flex: none; }
 .points .time[aria-label] { color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .recipe { display: grid; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.recipe-row > .recipe { border: 0; padding-bottom: 0; }
 .result .row { margin: 8px 0 12px; }
 .files { list-style: none; margin: 0; padding: 0; }
 .files li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }

@@ -297,7 +297,9 @@ class AppState:
             s["capture_slides"] = bool(slides)
             self.save_settings()
         lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
-        translate = bool(s.get("translate_to_en"))
+        # one switch: with English or Auto-detect only the stretches in other languages are translated; with another language, everything
+        translate = bool(s.get("translate_to_en")) and lang not in ("en", None)
+        mixed = bool(s.get("translate_to_en")) and not translate
         if template in llm.templates():
             s["template"] = template
             self.save_settings()
@@ -319,10 +321,10 @@ class AppState:
             self.engine = e
             glossary = self.glossary(module)
             e.reduce_noise = bool(s.get("reduce_noise"))
-            e.live_translate = bool(s.get("live_translate")) and not translate  # "translate everything" already covers it
+            e.live_translate = mixed
             e.translator_name = s.get("translate_model") or "small"
             e.fix = lambda t: projects.Project(sess.meta.get("module", "")).fix(t)
-            saving = bool(s.get("battery_saver", True)) and power.on_battery()
+            saving = power.on_battery()
             if saving:
                 e.min_gap = e.partial_gap = 3.0  # live typing re-listens less often, which saves battery
         except Exception as ex:  # otherwise the app would say "recording" for ever and Start would never work again

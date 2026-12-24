@@ -10,7 +10,7 @@ import numpy as np
 REPOS = {
     "tiny": "mlx-community/whisper-tiny-mlx", "base": "mlx-community/whisper-base-mlx",
     "small": "mlx-community/whisper-small-mlx", "medium": "mlx-community/whisper-medium-mlx",
-    "turbo": "mlx-community/whisper-large-v3-turbo", "distil-large-v3": "mlx-community/distil-whisper-large-v3",
+    "turbo": "mlx-community/whisper-large-v3-turbo",
 }
 _failed = set()  # models that already failed this time the app was open: don't retry on every recording
 

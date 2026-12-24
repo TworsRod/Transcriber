@@ -1,4 +1,4 @@
-"""Support tools that are safe to share: a scrubbed error log and a benchmark with numbers only.
+"""Support tools that are safe to share: a scrubbed error log.
 Nothing here includes audio, transcripts, notes, file paths, names or device names."""
 import collections
 import getpass
@@ -100,33 +100,3 @@ def error_log(extra=()):
     head = "\n".join(f"{k}: {v}" for k, v in info.items())
     body = "\n".join(_LINES) or "(no messages yet)"
     return scrub(f"Live Transcriber log (names, paths and devices removed)\n{head}\n\n{body}\n", extra)
-
-
-def run_benchmark(model_name, progress=lambda m: None):
-    """Timing numbers only. Uses generated noise, never your recordings."""
-    from . import engine
-    out = dict(system_info())
-    name = engine.resolve_model(model_name)
-    out["speech_model"] = name
-    t0 = time.time()
-    progress("Loading the speech model...")
-    model = engine.load_model(name, progress)
-    out["model_load_s"] = round(time.time() - t0, 2)
-    progress("Timing speech recognition...")
-    out["speed_x_realtime"] = round(engine.benchmark(model), 2)
-    out["device"] = engine.current_device()
-    try:
-        import numpy as np
-        from . import audio
-        rng = np.random.default_rng(2)
-        quiet = (rng.standard_normal(16000 * 6) * 0.004).astype(np.float32)
-        t1 = time.time()
-        audio.denoise(quiet)
-        out["noise_reduction_6s_ms"] = round((time.time() - t1) * 1000)
-    except Exception:
-        pass
-    return out
-
-
-def format_benchmark(r):
-    return "Live Transcriber benchmark (numbers only)\n" + "\n".join(f"{k}: {v}" for k, v in r.items()) + "\n"

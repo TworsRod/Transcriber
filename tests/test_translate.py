@@ -90,9 +90,9 @@ def test_mac_engine_reports_the_language(monkeypatch):
 def test_offline_check_asks_for_the_translator_only_when_needed(monkeypatch):
     monkeypatch.setattr(engine, "resolve_model", lambda n: "turbo")
     names = lambda s: [n for n, _ in offline.speech_names(s)]
-    assert names({"live_translate": False}) == ["turbo"]
-    assert names({"live_translate": True, "translate_model": "medium"}) == ["turbo", "medium"]
-    assert names({"live_translate": True, "translate_to_en": True}) == ["turbo"]   # translate-everything already covers it
+    assert names({"translate_to_en": False}) == ["turbo"]
+    assert names({"translate_to_en": True, "translate_model": "medium"}) == ["turbo", "medium"]
+    assert names({"translate_to_en": True, "language": "Vietnamese", "translate_model": "medium"}) == ["turbo", "small"]  # everything: turbo can't
 
 
 def test_mac_engine_mutes_noise_and_drops_made_up_lines(monkeypatch):
