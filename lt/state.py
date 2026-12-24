@@ -651,7 +651,8 @@ class AppState:
         terms = proj.terms[:80] if proj.exists else None
         template = sess.meta.get("template") or self.settings.get("template", "lecture")
         slides = llm.slide_outline(proj.pages()) if proj.exists and self.settings.get("slide_notes", True) else ""
-        mine = store.strip_points(sess.read_text("my_notes.md"))
+        mine = sess.read_text("my_notes.md")  # its [12:03] stamps show which part of a long recording each point belongs with
+        times = [g["t0"] for g in sess.segments for _ in f"{sess.who(g)} {g['text']}".split()] if sess.timed else []  # one per word of `text`
         flagged = flagged_lines(sess)
 
         def fn(progress):
@@ -670,7 +671,7 @@ class AppState:
                 raise
             self.hub.publish("notes_start", id=sid)
             notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine, slides=slides, flagged=flagged,
-                                   on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
+                                   times=times, on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
             sess.save_notes(notes + "\n", force=True)
             if self.settings.get("auto_chapters", True):
                 try:

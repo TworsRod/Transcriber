@@ -90,7 +90,9 @@ def test_llm(tmp_path, monkeypatch):
     llm.check_model("llama3.2:3b")
     try: llm.check_model("nope"); assert False
     except llm.OllamaError as e: assert "ollama pull nope" in str(e)
-    assert llm.make_notes("word " * 6000, "llama3.2:3b").count("# Part") == 3
+    asked = len(FakeOllama.prompts)
+    long = llm.make_notes("word " * 6000, "llama3.2:3b")  # 3 parts and one overview, merged into one set
+    assert len(FakeOllama.prompts) == asked + 4 and long.startswith("## Summary") and "# Part" not in long
     assert llm.translate("## Hi\n- a\n- b", "French", "llama3.2:3b").startswith("ok")
     s = mk_session(tmp_path)
     ans, src = llm.ask("lease liability?", rag.rank("lease liability", rag.chunks_for(s, 10)), "llama3.2:3b")

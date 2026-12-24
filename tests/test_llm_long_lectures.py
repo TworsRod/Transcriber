@@ -1,8 +1,9 @@
 """Long lectures and the local AI: typed notes, chapters, deadlines and flashcards were all written for short ones."""
 import json
 import re
+import time
 
-from lt import llm, study
+from lt import config, llm, state, store, study
 
 
 def _record(monkeypatch, answer=lambda prompt: "ok"):
@@ -15,7 +16,139 @@ def _record(monkeypatch, answer=lambda prompt: "ok"):
     return seen
 
 
-def test_typed_notes_are_added_once_not_repeated_in_every_part(monkeypatch):
+def _parts(monkeypatch, *answers, overview="- The whole lecture.", **kw):
+    """Notes for a lecture of len(answers) parts, the AI answering each part as given."""
+    left = list(answers)
+    _record(monkeypatch, lambda p: overview if "overall summary" in p else left.pop(0))
+    return llm.make_notes("word " * (2500 * len(answers)), "m", **kw)
+
+
+def _headings(notes):
+    return [x for x in notes.splitlines() if x.startswith("#")]
+
+
+PART_1 = """Here are the notes:
+```markdown
+
+## Summary (2-4 sentences)
+Recap of part one.
+
+## Key points
+### Leases
+- A lease creates a right-of-use asset.
+- The liability is the present value of the payments.
+
+## Definitions & terms
+| Term | Meaning |
+|---|---|
+| ROU | right of use |
+
+## Likely exam points
+- None mentioned.
+```"""
+
+PART_2 = """**Summary:**
+Recap of part two.
+- The examiner loves the lease term ⭐
+
+### key points:
+### Leases
+- a lease creates a right-of-use asset
+- Discount at the implicit rate ⭐
+
+**Definitions and Terms**
+1. Dr Right-of-use asset 10,000
+2. Cr Lease liability 10,000
+
+## Questions to follow up
+- What if the rate is unknown?"""
+
+PART_3 = """## Examples
+- Dr Cash 1,000
+- Cr Revenue 1,000
+- Dr Cash 1,000
+- Cr Deferred income 1,000
+
+## LIKELY EXAM POINTS (only things the lecturer stressed or said would be tested)
+- Discounting is examinable.
+
+---
+
+## 6. **Questions to follow up**
+- What if the rate is unknown?"""
+
+
+def test_a_long_lecture_becomes_one_set_of_notes_however_the_headings_are_written(monkeypatch):
+    out = _parts(monkeypatch, PART_1, PART_2, PART_3, overview="## Overall summary\n- Leases go on the balance sheet.")
+    assert _headings(out) == ["## Summary", "## Key points", "### Leases", "## Definitions & terms", "## Examples / worked figures",
+                              "## Likely exam points", "## Questions to follow up"]
+    assert out.startswith("## Summary\n\n- Leases go on the balance sheet.\n\n- The examiner loves the lease term ⭐\n\n## Key points")
+    assert "Recap of part" not in out and "Here are" not in out and "None mentioned" not in out and "---\n\n" not in out and "```" not in out
+    assert out.lower().count("a lease creates a right-of-use asset") == 1 and out.count("What if the rate is unknown?") == 1
+    assert ("### Leases\n- A lease creates a right-of-use asset.\n- The liability is the present value of the payments.\n"
+            "- Discount at the implicit rate ⭐\n\n") in out
+    assert "| Term | Meaning |\n|---|---|\n| ROU | right of use |\n\n1. Dr Right-of-use asset 10,000\n2. Cr Lease liability 10,000\n\n" in out
+    assert "- Dr Cash 1,000\n- Cr Revenue 1,000\n- Dr Cash 1,000\n- Cr Deferred income 1,000" in out  # journal lines are never "repeats"
+
+
+def test_slide_headings_merge_by_number_and_stay_in_slide_order(monkeypatch):
+    first = "## Summary\nx\n## Lease basics (slide 1)\n- a\n## Measurement (slide 2)\n- b\n## Other points\n- room change\n## Questions to follow up\n- q"
+    second = "## Key points\n**Disclosure (Slide 5)**\n- d\n**Compare with slide 1**\n- same disclosure\n### Measuring it (slide 2)\n- c\n## Slide 3: Changes\n- e"
+    out = _parts(monkeypatch, first, second, slides="The lecturer's slides...")
+    assert _headings(out) == ["## Summary", "## Lease basics (slide 1)", "## Measurement (slide 2)", "## Slide 3: Changes",
+                              "## Disclosure (Slide 5)", "## Questions to follow up", "## Other points"]
+    assert "- d\n**Compare with slide 1**\n- same disclosure" in out  # a mention of a slide isn't a slide heading
+    assert "## Measurement (slide 2)\n\n- b\n- c\n\n" in out and "Summary\n\n- The whole lecture.\n\n##" in out
+
+
+def test_a_style_without_a_summary_gets_one_and_nothing_a_part_said_is_lost(monkeypatch):
+    out = _parts(monkeypatch, "## Summary\nOnly a break in this part.", "## Answer\n- 42\n## A heading of its own\n- kept",
+                 "Just a loose line.", template="worked")
+    assert _headings(out) == ["## Summary", "## Answer", "## A heading of its own", "## Other points"]
+    assert "## Other points\n\nOnly a break in this part.\n\nJust a loose line." in out
+
+
+def test_each_part_gets_only_what_was_typed_during_it_and_no_typed_line_is_lost(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
+    sess = store.Session.create("ACC201", root=tmp_path)
+    # 750 lines of 10 words (the speaker's name counts), one every 4 s: parts begin at 0, 1000 s and 2000 s
+    sess.segments = [{"t0": i * 4.0, "t1": i * 4.0 + 4, "text": "word " * 8, "source": "Mic", "speaker": "Speaker 1"} for i in range(750)]
+    sess.save()
+    typed = ["[00:30] ask about the budget", "[16:38] last thing before the break", "[16:40] second part opens here",
+             "[45:00] this one the AI drops", "[45:10] ROU", "no time on this line", "[1:00:00] typed after the end"]
+    sess.write_text("my_notes.md", "\n".join(typed))
+    prompts = []
+
+    def fake(model, prompt, **kw):
+        prompts.append(prompt)
+        if "overall summary" in prompt:
+            return "- All about leases, ROU assets too."
+        got = [t.split("] ")[1] for t in typed if t.startswith("[") and t.split("] ")[1] in prompt]
+        return "## Key points\n" + "\n".join(f"- **{t.capitalize()}**." for t in got if "drops" not in t and t != "ROU")
+    monkeypatch.setattr(llm, "generate", fake)
+    monkeypatch.setattr(llm, "check_model", lambda m: None)
+    app = state.AppState()
+    app.settings["auto_chapters"] = False
+    job = app.make_notes(sess.folder.name)
+    for _ in range(200):
+        if job["done"]:
+            break
+        time.sleep(0.05)
+    assert job["done"] and not job["error"], job
+
+    where = {t: [n for n, p in enumerate(prompts[:3]) if t.split("] ")[-1] in p] for t in typed}
+    assert list(where.values()) == [[0], [0], [1], [2], [2], [], [2]] and len(prompts) == 4
+    assert not any("[00:30]" in p for p in prompts)  # the AI never sees the stamps
+    notes = sess.read_text("notes.md")
+    main, own = notes.split("## Your own notes")
+    assert own.strip().splitlines() == ["this one the AI drops", "ROU", "no time on this line"]  # "ROU" in a sentence isn't the typed line
+    for t in ("Ask about the budget", "Last thing before the break", "Second part opens here", "Typed after the end"):
+        assert main.count(t) == 1
+    assert "Summary" in main and "## Part" not in notes and "# Part" not in notes
+
+
+def test_without_timestamps_typed_notes_are_added_once_at_the_end(monkeypatch):
     seen = _record(monkeypatch)
     out = llm.make_notes("word " * 6000, "m", mine="- ask about the budget")      # 3 parts
     parts = [p for p in seen if "ask about the budget" in p]
