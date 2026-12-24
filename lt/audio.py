@@ -85,13 +85,23 @@ def moved_output(dev):
     return None
 
 
+def _speech_spans(x):
+    """[(start, end)] sample ranges of talking in x, from the voice detector that comes with faster-whisper. None if it can't run."""
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        x = x * min(0.7 / (float(np.abs(x).max()) or 1.0), 12.0)  # bring a far-off, quiet voice up first
+        opts = VadOptions(threshold=0.35, min_silence_duration_ms=100, speech_pad_ms=0, min_speech_duration_ms=0)
+        return [(t["start"], t["end"]) for t in get_speech_timestamps(x.astype(np.float32), opts)]
+    except Exception:
+        return None
+
+
 class Segmenter:
-    """Cuts a continuous audio stream into speech chunks at pauses. Tracks start times.
+    """Cuts the live audio into chunks at real pauses in the talking, listened for with a voice detector, so a fan or a busy
+    room doesn't count as talking and a quiet speaker doesn't count as silence. Without the detector it goes by loudness:
+    it learns how loud the background is and treats anything near that level as a pause."""
 
-    It learns how loud the background is (fan, aircon, a busy room) and treats anything near that
-    level as a pause, so chunks still end at natural gaps instead of waiting for the 14 s cap."""
-
-    def __init__(self, min_s=2.5, max_s=14.0, pause_s=0.6, silence_rms=0.006):
+    def __init__(self, min_s=4.0, max_s=14.0, pause_s=0.6, silence_rms=0.006):
         self.buf = np.zeros(0, dtype=np.float32)
         self.consumed = 0  # samples already handed out (or dropped) before buf
         self.min_n = int(min_s * SAMPLE_RATE)
@@ -108,6 +118,15 @@ class Segmenter:
         h = np.sort(np.asarray(self.hist))
         floor, hi = float(h[int(len(h) * 0.2)]), float(h[int(len(h) * 0.9)])
         return max(self.silence_rms, min(floor * 2.2, floor + 0.4 * (hi - floor)))
+
+    def _paused(self):
+        """Has nobody been talking for the last `pause_s` seconds? A long piece settles for half that, to end before the limit."""
+        need = self.pause_n if len(self.buf) < 8 * SAMPLE_RATE else self.pause_n // 2
+        tail = self.buf[-(need + SAMPLE_RATE):]  # a second before the pause, so the detector has something to compare
+        spans = _speech_spans(tail)
+        if spans is None:
+            return self._rms(self.buf[-need:]) < self.threshold()
+        return all(end <= len(tail) - need for _, end in spans)
 
     @staticmethod
     def _rms(x):
@@ -128,7 +147,7 @@ class Segmenter:
         del self.hist[:-160]  # about the last 20 s
         if len(self.buf) < self.min_n:
             return None
-        if self._rms(self.buf[-self.pause_n:]) < self.threshold():
+        if self._paused():
             return self.flush()
         if len(self.buf) >= self.max_n:  # no pause for a long stretch: cut where it's quietest, not through the middle of a word
             return self.flush(self._quiet_point())

@@ -89,7 +89,7 @@ def test_compute_type_falls_back_to_the_old_behaviour_when_the_library_cant_say(
 
 def test_a_long_stretch_without_a_pause_is_cut_at_its_quietest_spot_not_through_a_word(monkeypatch):
     from lt import audio
-    monkeypatch.setattr(audio.Segmenter, "threshold", lambda self: 0.006)   # no pause is ever heard: only the 14 s limit can cut
+    monkeypatch.setattr(audio.Segmenter, "_paused", lambda self: False)     # no pause is ever heard: only the 14 s limit can cut
     rng = np.random.default_rng(5)
     talk = (rng.standard_normal(SR * 20) * 0.1).astype(np.float32)
     talk[int(SR * 12.0):int(SR * 12.1)] *= 0.05                       # the one tiny dip inside the last 3 s before the 14 s limit
@@ -103,6 +103,24 @@ def test_a_long_stretch_without_a_pause_is_cut_at_its_quietest_spot_not_through_
     assert abs(len(first) / SR - 12.05) < 0.1, len(first) / SR        # it used to be cut at 14.0 s, wherever that fell
     assert seg.consumed + len(seg.buf) == fed                         # nothing lost or repeated
     assert len(out) < 2 or abs(out[1][0] - len(first) / SR) < 0.01    # the next chunk starts exactly where the first stopped
+
+
+def test_live_cuts_follow_the_voice_detector_not_the_loudness(monkeypatch):
+    from lt import audio
+    seg = audio.Segmenter()
+
+    def detector(tail):                                     # someone talks for the first 6 s, then only a loud fan
+        end = len(tail) - max(seg.consumed + len(seg.buf) - 6 * SR, 0)
+        return [(0, end)] if end > 0 else []
+    monkeypatch.setattr(audio, "_speech_spans", detector)
+    fan = (np.random.default_rng(2).standard_normal(SR * 12) * 0.1).astype(np.float32)
+    got = next(g for g in (seg.feed(fan[i:i + 2000]) for i in range(0, len(fan), 2000)) if g)
+    assert got[0] == 0 and 6.6 <= len(got[1]) / SR < 6.8
+
+
+def test_the_voice_detector_that_comes_with_faster_whisper_runs():
+    from lt import audio
+    assert audio._speech_spans(np.zeros(SR * 2, dtype=np.float32)) == []   # None would mean it couldn't run
 
 
 def test_noise_reduction_when_improving_works_on_one_piece_at_a_time(tmp_path, monkeypatch):
