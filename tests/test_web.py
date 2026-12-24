@@ -368,3 +368,41 @@ def test_app_js_parses():
     for f in (config.APP_DIR / "web").glob("*.js"):
         r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
+
+
+def test_one_note_cannot_fill_the_whole_search_list(tmp_path):
+    fakes.install(tmp_path, pace=0.002)
+    from lt import store
+    big = store.Session.create("ACC", "Said it all lecture", root=tmp_path)
+    big.meta["created"] = "2099-01-01T09:00:00"                    # the newest note, so it sorts first
+    for i in range(60):
+        big.add_segment(i * 5, i * 5 + 4, f"zebra crossing number {i}", "Mic")
+    big.save()
+    for k in range(5):
+        s = store.Session.create("ACC", f"Other {k}", root=tmp_path)
+        s.add_segment(0, 4, "one zebra mentioned here", "Mic")
+        s.save()
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        hits = json.loads(_call(httpd.server_address[1], "/api/search?q=zebra")[1])["hits"]
+    finally:
+        httpd.shutdown()
+    ids = [h["id"] for h in hits]
+    assert ids.count(big.folder.name) == 4 and len(set(ids)) == 6 and len(hits) == 9     # 4 from the big one, then every other note is still there
+
+
+def test_the_corner_icon_box_is_only_ticked_when_the_icon_can_exist(tmp_path, monkeypatch):
+    fakes.install(tmp_path, pace=0.002)
+    from lt import extras
+    httpd, state = web.make_server()
+    state.token = "tok"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        for installed in (False, True):
+            monkeypatch.setattr(extras, "have", lambda feature, v=installed: v)
+            got = json.loads(_call(httpd.server_address[1], "/api/state")[1])["settings"]["tray"]
+            assert got is installed                                  # the default is on, but without pystray nothing appears
+    finally:
+        httpd.shutdown()

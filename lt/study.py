@@ -72,6 +72,9 @@ def parse(raw):
 def make(kind, text, model, progress=lambda m: None):
     prompt, per, cap = KINDS[kind]
     parts = llm.split_words(text, 1800)
+    needed = -(-cap // per)  # how many parts it takes to reach the cap
+    if len(parts) > needed:  # a long lecture with no notes: take parts from all of it, not just the first few
+        parts = [parts[i * len(parts) // needed] for i in range(needed)]
     out, seen = [], set()
     for i, part in enumerate(parts, 1):
         progress(f"Making {'flashcards' if kind == 'cards' else 'practice questions'}... part {i} of {len(parts)}")

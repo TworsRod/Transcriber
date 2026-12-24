@@ -101,3 +101,16 @@ def test_window_can_ask_for_running_and_failed_downloads(tmp_path):
     d.fail("nope")
     d.done()
     assert not any(x["id"] == d.id for x in downloads.active())
+
+
+def test_model_files_are_fetched_with_the_updaters_certificate_fallbacks(tmp_path, events, monkeypatch):
+    # python.org Python on a Mac has no root certificates: a plain urlopen fails there, the updater's helper tries other lists
+    import io
+    from lt import updater
+    asked = []
+
+    class Resp(io.BytesIO):
+        headers = {"Content-Length": "3"}
+    monkeypatch.setattr(updater, "_urlopen", lambda url, timeout=20, tries=4: (asked.append(url), Resp(b"abc"))[1])
+    diarize._download("https://github.com/x/model.onnx", tmp_path / "m.onnx", lambda m: None, "the speaker model")
+    assert asked == ["https://github.com/x/model.onnx"] and (tmp_path / "m.onnx").read_bytes() == b"abc"

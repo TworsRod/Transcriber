@@ -28,7 +28,7 @@ class _Resp(io.BytesIO):
 
 
 def _fake_download(monkeypatch, payload):
-    monkeypatch.setattr(diarize.urllib.request, "urlopen", lambda req, timeout=0: _Resp(payload))
+    monkeypatch.setattr(updater, "_urlopen", lambda url, timeout=20, tries=4: _Resp(payload))  # what diarize._download opens addresses with
 
 
 def test_download_with_wrong_checksum_is_refused_and_removed(tmp_path, monkeypatch):

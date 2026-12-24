@@ -526,6 +526,7 @@ class Handler(BaseHTTPRequestHandler):
         a = self.app
         from . import engine as eng, macfast
         s = dict(a.settings)
+        s["tray"] = bool(s.get("tray", True)) and extras.have("tray")  # ticked by default, but there is no icon until its add-on is installed: don't claim there is
         recovered, a.recovered = a.recovered, []   # tell the window once
         return {
             "version": config.app_version(), "running_version": config.STARTED_VERSION, "settings": s,
@@ -843,10 +844,12 @@ class Handler(BaseHTTPRequestHandler):
         sess = store.Session.create(module=module, title=title, source="import", language=lang)
         model = a.resolve_model(translate)
         glossary = a.glossary(module)
+        proj = projects.Project(module)
 
         def fn(progress):
             try:
-                n = import_file(src, sess, model, lang, translate, glossary, progress, should_cancel=progress.cancelled)
+                n = import_file(src, sess, model, lang, translate, glossary, progress, should_cancel=progress.cancelled,
+                                fix=proj.fix, slides=proj.slides_for_fix())
             finally:
                 src.unlink(missing_ok=True)
             sess.save()
@@ -858,17 +861,27 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"id": sess.folder.name, "job": job["id"]})
 
     def _search(self, text):
-        """Fast path: the SQLite index. If it can't be used, the old scan of every transcript still works."""
+        """Fast path: the SQLite index. If it can't be used, the old scan of every transcript still works.
+        At most 4 lines from one note, so a word said a hundred times in one lecture can't push every other note off the list."""
+        per_note, shown = 4, {}
+
+        def room(sid):
+            shown[sid] = shown.get(sid, 0) + 1
+            return shown[sid] <= per_note
         rows = index.search(text)
         if rows is None:
             return [{"id": x.folder.name, "title": x.meta.get("title") or "", "module": x.meta.get("module") or "",
                      "created": x.meta.get("created"), "t0": x.segments[i]["t0"] if x.timed else None, "text": snip[:200]}
-                    for x, i, snip in store.search(text, store.list_sessions(), limit=40)]
+                    for x, i, snip in store.search(text, store.list_sessions(), limit=400) if room(x.folder.name)][:40]
         metas = {m["id"]: m for m in store.list_metas()}
         rows = [r for r in rows if r[0] in metas]
         rows.sort(key=lambda r: (metas[r[0]].get("created", ""), -r[1]), reverse=True)
         out = []
-        for sid, i, snip in rows[:40]:
+        for sid, i, snip in rows:
+            if len(out) >= 40:
+                break
+            if not room(sid):
+                continue
             m = metas[sid]
             t0 = None
             if not m.get("timeless"):
@@ -895,6 +908,7 @@ class Handler(BaseHTTPRequestHandler):
         sess = store.Session.create(module=module, title="YouTube lecture", source="import", language=lang)
         model = a.resolve_model(translate)
         glossary = a.glossary(module)
+        proj = projects.Project(module)
 
         def fn(progress):
             tmp = config.DATA_DIR / ".tmp" / secrets.token_hex(3)
@@ -904,7 +918,8 @@ class Handler(BaseHTTPRequestHandler):
                     return 0
                 sess.meta["title"] = title
                 sess.meta["imported_from"] = "YouTube"
-                n = import_file(src, sess, model, lang, translate, glossary, progress, should_cancel=progress.cancelled)
+                n = import_file(src, sess, model, lang, translate, glossary, progress, should_cancel=progress.cancelled,
+                                fix=proj.fix, slides=proj.slides_for_fix())
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
             sess.meta["imported_from"] = "YouTube"

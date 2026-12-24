@@ -168,6 +168,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .notes li { margin: .2em 0; }
 .notes code { background: var(--accent-soft); padding: 0 4px; border-radius: 4px; font-size: .92em; }
 .notes hr { border: 0; border-top: 1px solid var(--line); margin: 1.4em 0; }
+.notes .table-wrap { overflow-x: auto; margin: 0 0 1em; }
+.notes table { border-collapse: collapse; font: .95rem/1.5 var(--sans); min-width: 50%; }
+.notes th, .notes td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: top; }
+.notes th { background: var(--card); font-weight: 600; }
+.notes .right { text-align: right; font-variant-numeric: tabular-nums; } .notes .center { text-align: center; }
 .notes-editor { width: 100%; min-height: 60vh; border: 1px solid var(--line); border-radius: var(--r); background: var(--card);
   padding: 12px; font: 1rem/1.6 ui-monospace, "Cascadia Mono", Menlo, monospace; resize: vertical; }
 .writing { color: var(--muted); display: flex; align-items: center; gap: 8px; margin: 8px 0; }
@@ -192,7 +197,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
 }
 .livebar .timer { font-variant-numeric: tabular-nums; font-weight: 700; }
-.livebar .status { color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.livebar .live-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.livebar .status { color: var(--muted); flex: 1 1 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }  /* its own line, so a warning is never cut short */
+.livebar .status:empty, .livebar .slide-note:empty { display: none; }
 .player { position: fixed; left: 276px; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 8px 24px; z-index: 15; }
 .player-row { display: flex; align-items: center; gap: 10px; max-width: 54rem; margin: 0 auto; }
 .player audio { flex: 1; min-width: 0; height: 36px; }
@@ -258,7 +265,7 @@ summary { cursor: pointer; font-weight: 600; }
 .meter { width: 64px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; flex: none; }
 .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .star { color: var(--accent); font-weight: 700; }
-.livebar { flex-wrap: wrap; }
+.livebar { flex-wrap: wrap; row-gap: 6px; }
 
 /* display options (Settings > Display) */
 html[data-text="large"] { font-size: 19px; }
@@ -298,6 +305,7 @@ html[data-contrast="high"] .btn, html[data-contrast="high"] .search, html[data-c
 .chap-none { margin: 8px 0; }
 
 .slide-note { font-size: .85rem; color: var(--muted); max-width: 22rem; }
+.livebar .slide-note { flex: 1 1 100%; max-width: none; }
 .slides { display: grid; gap: 24px; }
 .slide { margin: 0; }
 .slide img { width: 100%; max-width: 46rem; border: 1px solid var(--line); border-radius: 8px; display: block; margin: 8px 0; }

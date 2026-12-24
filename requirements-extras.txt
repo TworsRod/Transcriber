@@ -5,7 +5,7 @@ reportlab
 sherpa-onnx
 pypdf
 python-pptx
-yt-dlp
+yt-dlp[default,deno]
 segno
 cryptography
 pystray

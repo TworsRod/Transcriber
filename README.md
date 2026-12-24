@@ -43,7 +43,7 @@ The app needs **64-bit Python 3.10, 3.11 or 3.12**. Newer versions (3.13, 3.14) 
 
 ### 2. Install the app's parts
 - **Windows:** double-click `install_windows.bat`
-- **Mac:** make the scripts runnable once: in Terminal type `chmod +x ` (with a space), drag `install_mac.command` and `start_mac.command` onto the window, press Enter. Then double-click `install_mac.command` (if macOS blocks it, right-click > Open).
+- **Mac:** make the scripts runnable once: in Terminal type `chmod +x ` (with a space), drag `install_mac.command` and `start_mac.command` onto the window, press Enter. Then double-click `install_mac.command` (if macOS blocks it, open System Settings > Privacy & Security, scroll down to Security, press **Open Anyway** next to the message about that file, then double-click it again).
 
 This takes a few minutes and puts a **Live Transcriber** shortcut on your Desktop. The first time you press Start it also downloads the speech model (about 460 MB for "small").
 
@@ -91,7 +91,7 @@ The speech model is picked automatically for your computer. If text lags, Settin
 
 **Accuracy:** More > Improve transcript re-listens to the saved audio with a bigger model after the lecture. Double-click any transcript line to fix a word; the app remembers the fix for that module and corrects it automatically next time. Settings has a Singapore English (Singlish) preset and a Reduce background noise option.
 
-**Settings extras:** the notes-AI box now suggests the best model for your memory and downloads it in one click. Display has text size, colours and high contrast. You can back up your notes to a folder (OneDrive, iCloud Drive, USB) automatically after each recording. First launch shows a short Getting ready checklist.
+**Settings extras:** the notes-AI box now suggests the best model for your memory and downloads it in one click. Display has text size, high contrast and the animated home-screen glow. You can back up your notes to a folder (OneDrive, iCloud Drive, USB) automatically after each recording. First launch shows a short Getting ready checklist.
 
 **Add a recording or transcript:** the links under the Start button transcribe an audio/video file (mp3, m4a, wav, mp4, mov...) or add a text/Word/PDF transcript to your notes.
 
@@ -99,7 +99,7 @@ The speech model is picked automatically for your computer. If text lags, Settin
 
 ## Speed
 
-v2.6 cuts the wait before a line appears in noisy rooms (about 7 s down to about 2 s in my test), drops duplicate text when mic and speaker pick up the same speech, switches to a quicker mode if transcribing falls behind, frees the speech model's memory when idle, and keeps long transcripts smooth. `tests/bench.py` and `tests/ui_bench.js` measure it.
+Since v2.6 the app cuts the wait before a line appears in noisy rooms (about 7 s down to about 2 s in my test), drops duplicate text when mic and speaker pick up the same speech, switches to a quicker mode if transcribing falls behind, frees the speech model's memory when idle, and keeps long transcripts smooth. `tests/bench.py` and `tests/ui_bench.js` measure it.
 
 ## Slide capture (optional, off by default)
 
@@ -113,7 +113,7 @@ Nothing is paid, and there are no accounts, ads or trackers. The window uses onl
 - **Your Wi-Fi, only if you use your phone as a microphone:** the app opens a private page on your own network for a few minutes. It needs a one-time link, accepts one phone, and refuses anything that isn't on your local network. Sharing stops when you press Stop sharing or after 45 idle minutes. Nothing goes through the internet.
 - **YouTube:** only when you paste a lecture link. The audio is downloaded from YouTube, then transcribed on this computer.
 - **Ollama's library:** only when you download an AI model.
-- **PyPI:** only while running the installer.
+- **PyPI (where Python add-ons come from):** while running the installer, and when you press Install on an add-on (Word, PDF or PowerPoint export, YouTube, speaker labels, the corner icon).
 If you ever see a page like userstyles.org or Stylish, it comes from a browser extension in your own browser, not from this app.
 
 ## Privacy and safety

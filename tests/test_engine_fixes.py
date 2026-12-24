@@ -115,3 +115,19 @@ def test_noise_reduction_when_improving_works_on_one_piece_at_a_time(tmp_path, m
     importer.repolish(s, "small", "en", "", lambda m: None, reduce_noise=True)
     assert len(seen) >= 3 and max(seen) <= 200 * SR, seen                # never the whole recording in one go
     assert abs(sum(seen) - 500 * SR) < 2 * SR                            # and every second of it still gets cleaned
+
+
+def test_improving_twice_keeps_the_original_transcript(tmp_path, monkeypatch):
+    import json
+    from lt import audio, importer, store
+    def model(text):
+        return types.SimpleNamespace(transcribe=lambda data, **kw: (iter([types.SimpleNamespace(text=text, start=0.0, end=1.0)]), None))
+    s = store.Session.create("R8", "lecture", source="import", root=tmp_path)
+    audio.write_wav(s.audio_path, (np.random.default_rng(0).standard_normal(SR * 3) * 0.1).astype(np.float32))
+    s.add_segment(0.0, 1.0, "what we heard live", source="")
+    for name, text in (("small", "first improved version"), ("turbo", "second improved version")):
+        monkeypatch.setattr(importer, "load_model", lambda n, progress=None, t=text: model(t))
+        importer.repolish(s, name, "en", "", lambda m: None)
+    kept = json.loads((s.folder / "segments_before_polish.json").read_text(encoding="utf-8"))
+    assert [g["text"] for g in kept] == ["what we heard live"]            # not the first improved version
+    assert [g["text"] for g in s.segments] == ["second improved version"]

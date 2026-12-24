@@ -69,12 +69,26 @@ function md(src) {
   const inline = (t) => t.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<em>$2</em>");
   let out = "", stack = [], para = [];
-  const flushPara = () => { if (para.length) { out += `<p>${inline(para.join(" "))}</p>`; para = []; } };
+  // one line stays one line (journal entries, typed points); the indent is kept so a credit still sits under its debit
+  const flushPara = () => { if (para.length) { out += `<p>${para.map(inline).join("<br>")}</p>`; para = []; } };
   const closeTo = (n) => { while (stack.length > n) out += `</${stack.pop().tag}>`; };
-  for (const raw of lines) {
-    const line = raw.replace(/\s+$/, "");
+  const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  const isSep = (l) => l !== undefined && l.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l);
+  const isNum = (c) => /^[\s$£€()+-]*(S\$)?[\d][\d,]*(\.\d+)?\s*%?\)?\s*$/.test(c);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i], line = raw.replace(/\s+$/, "");
     let m;
     if (!line.trim()) { flushPara(); closeTo(0); continue; }
+    if (line.includes("|") && isSep(lines[i + 1])) {  // a table: header row, a row of dashes, then the rows
+      flushPara(); closeTo(0);
+      const head = cells(line), align = cells(lines[i + 1]).map((c) => (/^:.*:$/.test(c) ? "center" : /:$/.test(c) ? "right" : ""));
+      const rows = []; i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
+      i--;
+      const td = (tag, c, k) => { const a = align[k] || (tag === "td" && isNum(c) ? "right" : ""); return `<${tag}${a ? ` class="${a}"` : ""}>${inline(c)}</${tag}>`; };
+      out += `<div class="table-wrap"><table><thead><tr>${head.map((c, k) => td("th", c, k)).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${head.map((_, k) => td("td", r[k] || "", k)).join("")}</tr>`).join("")}</tbody></table></div>`;
+      continue;
+    }
     if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { flushPara(); closeTo(0); out += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; continue; }
     if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { flushPara(); closeTo(0); out += "<hr>"; continue; }
     if ((m = line.match(/^(\s*)([-*•]|\d+[.)])\s+(.*)$/))) {
@@ -82,9 +96,10 @@ function md(src) {
       const depth = Math.min(Math.floor(m[1].length / 2), 3) + 1, tag = /\d/.test(m[2]) ? "ol" : "ul";
       closeTo(depth);
       while (stack.length < depth) { out += `<${tag}>`; stack.push({ tag }); }
-      out += `<li>${inline(m[3])}</li>`; continue;
+      const box = m[3].match(/^\[( |x|X)\]\s+(.*)$/);  // a to-do tick box
+      out += `<li>${inline(box ? (box[1] === " " ? "\u2610 " : "\u2611 ") + box[2] : m[3])}</li>`; continue;
     }
-    closeTo(0); para.push(line.trim());
+    closeTo(0); para.push("&nbsp;".repeat(Math.min(raw.length - raw.trimStart().length, 12)) + line.trim());
   }
   flushPara(); closeTo(0);
   return out;
@@ -526,14 +541,15 @@ function paintBody() {
 function paintLivebar() {
   const N = S.N, el = $("#livebar"); if (!el) return;
   if (!N || !N.data.live) { el.innerHTML = ""; return; }
-  const starting = !S.started;
-  el.innerHTML = `<div class="livebar ${S.paused ? "paused" : ""}"><span class="dot ${S.paused ? "" : "pulse"}"></span><span class="timer" id="timer">${starting ? "" : fmtTime(S.paused ? S.pausedAt : Date.now() / 1000 - S.started)}</span>${S.paused ? `<strong class="paused-tag">Paused</strong>` : ""}<span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><span class="slide-note" id="slide-note">${esc(S.slideText || "")}</span><button class="btn" id="pause" type="button" title="Stop listening for a bit, then carry on in the same note (Alt+P)">${S.paused ? "Resume" : "Pause"}</button><button class="btn" id="flag" type="button">Flag this</button><details class="live-more"><summary class="btn">More</summary><div class="menu" role="menu"><button role="menuitem" id="caps" type="button" title="Tiny captions that stay on top of other windows (Alt+C)">Captions</button><button role="menuitem" id="recap" type="button">What did I miss?</button></div></details><button class="btn btn-primary" id="stop" type="button">Stop</button></div><div id="recap-out" aria-live="polite"></div>`;
+  const starting = !S.started, recap = ($("#recap-out") || {}).innerHTML || "";  // a "What did I miss?" answer stays when the bar repaints
+  el.innerHTML = `<div class="livebar ${S.paused ? "paused" : ""}"><span class="dot ${S.paused ? "" : "pulse"}"></span><span class="timer" id="timer">${starting ? "" : fmtTime(S.paused ? S.pausedAt : Date.now() / 1000 - S.started)}</span>${S.paused ? `<strong class="paused-tag">Paused</strong>` : ""}<span class="meter" title="Sound level" aria-hidden="true"><i id="level"></i></span><span class="live-actions"><button class="btn" id="pause" type="button" title="Stop listening for a bit, then carry on in the same note (Alt+P)">${S.paused ? "Resume" : "Pause"}</button><button class="btn" id="flag" type="button">Flag this</button><details class="live-more"><summary class="btn">More</summary><div class="menu" role="menu"><button role="menuitem" id="caps" type="button" title="Tiny captions that stay on top of other windows (Alt+C)">Captions</button><button role="menuitem" id="recap" type="button">What did I miss?</button></div></details><button class="btn btn-primary" id="stop" type="button">Stop</button></span><span class="status" id="status" aria-live="polite">${esc(S.status || "")}</span><span class="slide-note" id="slide-note">${esc(S.slideText || "")}</span></div><div id="recap-out" aria-live="polite">${recap}</div>`;
   $("#pause").onclick = togglePause;
   $("#flag").onclick = flagNow;
   const closeMore = () => { $(".live-more").open = false; };
   $("#caps").onclick = () => { closeMore(); toggleCaptions(); };
-  $("#recap").onclick = async () => { closeMore(); const o = $("#recap-out"); o.innerHTML = `<div class="answer"><span class="caret">Catching up</span></div>`;
-    try { const r = await api(`/api/session/${encodeURIComponent(N.id)}/recap`, { body: {} }); o.innerHTML = `<div class="answer">${md(r.text)}</div>`; } catch (e) { o.innerHTML = ""; fail(e); } };
+  const showRecap = (html) => { const o = $("#recap-out"); if (o) o.innerHTML = html; };  // looked up each time: the bar may have repainted while the AI was thinking
+  $("#recap").onclick = async () => { closeMore(); showRecap(`<div class="answer"><span class="caret">Catching up</span></div>`);
+    try { const r = await api(`/api/session/${encodeURIComponent(N.id)}/recap`, { body: {} }); showRecap(`<div class="answer">${md(r.text)}</div>`); } catch (e) { showRecap(""); fail(e); } };
   $("#stop").onclick = async () => { $("#stop").disabled = true; try { await api("/api/record/stop", { body: {} }); } catch (e) { fail(e); $("#stop").disabled = false; } };
 }
 async function deleteNote() {

@@ -223,25 +223,37 @@ def mine_block(mine):
             "and place each under the right section:\n" + mine.strip() + "\n\n")
 
 
-def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=None, template="lecture", mine="", slides=""):
+def flagged_block(lines):
+    if not lines:
+        return ""
+    return ("Moments the student flagged as important while listening. Make sure each is covered, "
+            "and mark it with a star (\u2b50):\n" + "\n".join(f"- {t}" for t in lines) + "\n\n")
+
+
+def make_notes(transcript, model, progress=lambda m: None, terms=None, on_token=None, template="lecture", mine="", slides="", flagged=()):
     styles = templates()
     kind, secs = styles.get(template) or styles["lecture"]
     sections = "\n".join(f"  ## {x}" for x in secs)
     parts = split_words(transcript)
+    several = len(parts) > 1
     out = []
     for i, part in enumerate(parts, 1):
         progress(f"Writing notes... part {i} of {len(parts)}")
         head = "" if len(parts) == 1 else f"# Part {i}\n\n"
         if on_token and head:
             on_token(("\n\n" if i > 1 else "") + head)
-        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms), kind=kind.lower(), sections=sections, mine=mine_block(mine), slides=slides), on_token=on_token)
+        # typed points can't be matched to one part, so with several parts they go in once, as typed, at the end (not repeated in every part)
+        extra = ("" if several else mine_block(mine)) + flagged_block([t for t in flagged if " ".join(t.split()) in part])
+        notes = generate(model, NOTES_PROMPT.format(text=part, terms=terms_block(terms), kind=kind.lower(), sections=sections, mine=extra, slides=slides), on_token=on_token)
         out.append(head + notes)
     body = "\n\n".join(out)
-    if len(parts) > 1:  # long session: add an overview on top of the part-by-part notes
+    if several:  # long session: add an overview on top of the part-by-part notes
         progress("Writing the overall summary...")
         words = " ".join(body.split()[:6000])
         overview = generate(model, SUMMARY_PROMPT.format(kind=kind.lower(), text=words))
         body = f"# Overall summary\n\n{overview}\n\n" + body
+        if mine.strip():
+            body += "\n\n## Your own notes\n\n" + mine.strip()
     return body
 
 
@@ -345,18 +357,21 @@ def recap(text, model, kind="lecture"):
 
 
 def deadlines(text, today, model):
-    """[(title, 'YYYY-MM-DD')] found in the notes."""
+    """[(title, 'YYYY-MM-DD')] found in the notes. Reads all of them, a piece at a time: lecturers give deadlines at the end."""
     import re
-    raw = generate(model, DEADLINES_PROMPT.format(text=text[:6000], today=today), max_tokens=400)
-    m = re.search(r"\[.*\]", raw, re.S)
-    try:
-        items = json.loads(m.group(0)) if m else []
-    except ValueError:
-        return []
     out = []
-    for it in items:
-        if isinstance(it, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(it.get("date", ""))) and it.get("title"):
-            out.append((str(it["title"])[:120], it["date"]))
+    for piece in split_lines(text, max_words=1500):
+        raw = generate(model, DEADLINES_PROMPT.format(text=piece, today=today), max_tokens=400)
+        m = re.search(r"\[.*\]", raw, re.S)
+        try:
+            items = json.loads(m.group(0)) if m else []
+        except ValueError:
+            continue
+        for it in items if isinstance(items, list) else []:
+            if isinstance(it, dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(it.get("date", ""))) and it.get("title"):
+                got = (str(it["title"])[:120], it["date"])
+                if got not in out:
+                    out.append(got)
     return out
 
 
@@ -441,6 +456,7 @@ def make_chapters(segments, duration, model, kind="lecture"):
     if not segments or duration < 180:
         return []
     n = max(3, int(duration // 600) + 3)
-    reply = generate(model, CHAPTERS_PROMPT.format(kind=kind.lower(), lo=max(3, n - 2), hi=min(12, n + 3),
+    hi = min(12, n + 3)  # a 2 hour lecture asked for "13 to 12" chapters before
+    reply = generate(model, CHAPTERS_PROMPT.format(kind=kind.lower(), lo=min(max(3, n - 2), hi - 2), hi=hi,
                                                    text=chapter_blocks(segments, duration)), max_tokens=500)
     return parse_chapters(reply, duration)

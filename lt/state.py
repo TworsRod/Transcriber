@@ -653,9 +653,6 @@ class AppState:
         slides = llm.slide_outline(proj.pages()) if proj.exists and self.settings.get("slide_notes", True) else ""
         mine = store.strip_points(sess.read_text("my_notes.md"))
         flagged = flagged_lines(sess)
-        if flagged:
-            mine += ("\nMoments the student flagged as important while listening. Make sure each is covered, "
-                     "and mark it with a star (⭐):\n" + "\n".join(f"- {t}" for t in flagged))
 
         def fn(progress):
             if len(text.split()) < llm.MIN_NOTES_WORDS:  # too little to write notes from: a small model would make something up
@@ -672,7 +669,7 @@ class AppState:
                     return ""
                 raise
             self.hub.publish("notes_start", id=sid)
-            notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine, slides=slides,
+            notes = llm.make_notes(text, model, progress, terms=terms, template=template, mine=mine, slides=slides, flagged=flagged,
                                    on_token=lambda t: self.hub.publish("notes_delta", id=sid, text=t))
             sess.save_notes(notes + "\n", force=True)
             if self.settings.get("auto_chapters", True):

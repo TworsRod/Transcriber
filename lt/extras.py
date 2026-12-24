@@ -14,7 +14,8 @@ FEATURES = {
     "pdfread": ("Reading PDF files", ["pypdf"], ["pypdf"], "1 MB"),
     "speakers": ("Speaker labels", ["sherpa_onnx"], ["sherpa-onnx"], "40 MB"),
     "separate": ("Separating overlapping voices", ["onnxruntime", "sherpa_onnx"], ["onnxruntime", "sherpa-onnx"], "70 MB"),
-    "youtube": ("YouTube links", ["yt_dlp"], ["yt-dlp"], "3 MB"),
+    # YouTube needs yt-dlp's own solver scripts (yt_dlp_ejs) and a JavaScript runtime (deno), which these two extras bring
+    "youtube": ("YouTube links", ["yt_dlp", "yt_dlp_ejs"], ["yt-dlp[default,deno]"], "55 MB"),
     "phone": ("Using your phone as a microphone", ["segno", "cryptography"], ["segno", "cryptography"], "6 MB"),
     "fastmac": ("Faster speech engine for Apple Silicon Macs", ["mlx_whisper"], ["mlx-whisper"], "250 MB"),
     "tray": ("The corner icon", ["pystray", "PIL"], ["pystray", "pillow"], "5 MB"),
@@ -66,7 +67,7 @@ def installed_but_broken():
         for mod, req in zip(mods, reqs):
             if importlib.util.find_spec(mod) is None:
                 try:
-                    metadata.version(req)
+                    metadata.version(req.split("[")[0])
                     bad.add(req)  # registered with pip but the files are gone
                 except metadata.PackageNotFoundError:
                     pass

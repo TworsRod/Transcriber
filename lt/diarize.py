@@ -3,7 +3,6 @@ that download once from GitHub (no account or token needed). Runs on the saved a
 session, so press it after you stop recording or import a file."""
 import hashlib
 import tarfile
-import urllib.request
 import wave
 from pathlib import Path
 
@@ -29,10 +28,10 @@ def _download(url, dest, progress, label="speaker model", sha256=None):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     digest = hashlib.sha256()
-    req = urllib.request.Request(url, headers={"User-Agent": "LiveTranscriber"})
+    from .updater import _urlopen  # the updater's certificate fallbacks: python.org Python on a Mac has no root certificates of its own
     the = label if label.startswith("the ") else f"the {label}"
     with downloads.track(the, failed_text=f"Couldn't download {the}. Check your internet and try again.") as d:
-        with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+        with _urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
             if total:
                 d.update(size=downloads.fmt_size(total))

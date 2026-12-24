@@ -6,12 +6,38 @@ from pathlib import Path
 from .store import fmt_time
 
 
-def parse_markdown(md):
-    """Very small Markdown reader: returns [(kind, text)] with kind in h1,h2,h3,bullet,p."""
+_TABLE_DASHES = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
+_NUMBER = re.compile(r"^[\s$£€()+-]*(S\$)?\d[\d,]*(\.\d+)?\s*%?\)?\s*$")
+
+
+def _cells(line):
+    line = line.strip()
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") else line
+    return [c.strip() for c in line.split("|")]
+
+
+def parse_markdown(md, tables=False):
+    """Very small Markdown reader: returns [(kind, text)] with kind in h1,h2,h3,bullet,p.
+    With tables=True a table comes back as one ("table", rows) block; otherwise each row is a plain line (the row of dashes is dropped)."""
     blocks = []
-    for raw in md.splitlines():
-        line = raw.rstrip()
+    lines = md.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i].rstrip()
+        i += 1
         if not line.strip():
+            continue
+        if "|" in line and i < len(lines) and "|" in lines[i] and _TABLE_DASHES.match(lines[i]):
+            rows = [_cells(line)]
+            i += 1
+            while i < len(lines) and lines[i].strip() and "|" in lines[i]:
+                rows.append(_cells(lines[i]))
+                i += 1
+            if tables:
+                blocks.append(("table", rows))
+            else:
+                blocks.extend(("p", " | ".join(r)) for r in rows)
             continue
         m = re.match(r"^(#{1,6})\s+(.*)$", line)
         if m:
@@ -136,8 +162,24 @@ def to_docx(session, path, notes="", include_transcript=True):
             r = par.add_run(_xml_safe(t))
             r.bold = bold
 
-    for kind, text in parse_markdown(notes):
-        if kind.startswith("h"):
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    for kind, text in parse_markdown(notes, tables=True):
+        if kind == "table":
+            cols = max(len(r) for r in text)
+            grid = doc.add_table(rows=len(text), cols=cols)
+            grid.style = "Table Grid"
+            for r, row in enumerate(text):
+                for c in range(cols):
+                    cell = row[c] if c < len(row) else ""
+                    par = grid.cell(r, c).paragraphs[0]
+                    add_runs(par, cell)
+                    if r == 0:
+                        for run in par.runs:
+                            run.bold = True
+                    elif _NUMBER.match(cell):
+                        par.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            doc.add_paragraph()
+        elif kind.startswith("h"):
             doc.add_heading(re.sub(r"\*\*", "", text), int(kind[1]))
         elif kind == "bullet":
             add_runs(doc.add_paragraph(style="List Bullet"), text)
@@ -167,7 +209,8 @@ def to_pdf(session, path, notes="", include_transcript=True):
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.lib.units import cm
-    from reportlab.platypus import ListFlowable, ListItem, Paragraph, SimpleDocTemplate, Spacer
+    from reportlab.lib import colors
+    from reportlab.platypus import ListFlowable, ListItem, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     styles = getSampleStyleSheet()
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
@@ -187,12 +230,19 @@ def to_pdf(session, path, notes="", include_transcript=True):
                                       bulletType="bullet", leftIndent=14))
             bullets = []
 
-    for kind, text in parse_markdown(notes):
+    for kind, text in parse_markdown(notes, tables=True):
         if kind == "bullet":
             bullets.append(text)
             continue
         flush()
-        if kind.startswith("h"):
+        if kind == "table":
+            cols = max(len(r) for r in text)
+            data = [[Paragraph(rich(r[c]) if c < len(r) else "", styles["Normal"]) for c in range(cols)] for r in text]
+            grid = Table(data, repeatRows=1)
+            grid.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey), ("BACKGROUND", (0, 0), (-1, 0), colors.whitesmoke),
+                                      ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+            story.append(grid)
+        elif kind.startswith("h"):
             story.append(Paragraph(rich(text), styles[{"h1": "Heading1", "h2": "Heading2", "h3": "Heading3"}[kind]]))
         else:
             story.append(Paragraph(rich(text), styles["Normal"]))

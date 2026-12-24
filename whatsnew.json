@@ -1,5 +1,18 @@
 [
   {
+    "v": "2.45.4",
+    "items": [
+      "YouTube links work again on current YouTube: the add-on now also installs the two pieces YouTube needs (you will be asked to install the YouTube add-on once more, about 55 MB). It takes one video per link (a playlist or channel link is refused, not downloaded), Cancel really stops the download, and live streams and videos over 6 hours are turned away with a clear reason.",
+      "Imported recordings and YouTube lectures are now cleaned the same way as live ones (repeat glitches and \"thanks for watching\" ghosts removed, your module's remembered corrections and slide terms applied). They are also transcribed in pieces, so the progress bar and Cancel work on the Mac too.",
+      "Notes with tables now show as real tables, in the app and in Word and PDF exports. Journal entries keep their line breaks and indents, and tick boxes show as boxes.",
+      "Improving a transcript a second time no longer throws away the original: the very first version is always kept.",
+      "Long lectures: your own typed notes are added once instead of repeated in every part, chapters work for lectures over 2 hours, deadlines mentioned near the end of a lecture are found, and flashcards and practice questions cover the whole lecture instead of stopping after the first third.",
+      "The recording bar no longer cuts off warnings such as \"No computer sound heard yet\": the message now has its own line. The \"What did I miss?\" answer also stays on screen.",
+      "Search no longer lets one note that says a word many times fill the whole results list.",
+      "Speaker-label models can now be downloaded on a Mac that has python.org Python without its certificates set up. The corner-icon box in Settings is only ticked when the icon can actually appear. A few README steps were corrected (macOS 15 \"Open Anyway\", where add-ons are downloaded from)."
+    ]
+  },
+  {
     "v": "2.45.3",
     "items": [
       "Apple Silicon Macs: the quick speech engine was muting some of your normal talking (about 1 second in every 15 in a test with a recorded speech) before typing it up, so words went missing. It now mutes almost none of it.",
