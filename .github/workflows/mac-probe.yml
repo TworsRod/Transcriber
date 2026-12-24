@@ -1,0 +1,22 @@
+# Temporary, on the work branch only: GitHub's Apple-silicon Mac queue is stuck, so also try other Mac runners.
+name: Mac probe
+on:
+  push:
+    branches: [claude/project-thread-vxrm5v]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements-extras.txt pytest
+      - run: python -m pytest -q -rs tests
+      - if: always()
+        run: python -m lt.mactap --check 3 || true
