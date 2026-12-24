@@ -118,13 +118,8 @@ def reset_model():
     with _model_lock:
         _model_cache["model"], _model_cache["name"] = None, None
         _tr_cache.update(model=None, name=None)
-        import gc
-        gc.collect()
-        try:  # the Mac engine keeps a cache of its own
-            import mlx.core as mx
-            mx.clear_cache()
-        except Exception:
-            pass
+        from . import macfast
+        macfast.forget()  # also lets go of what the Mac engine keeps for itself
 
 
 def unload_if_idle(minutes=15):
@@ -133,8 +128,8 @@ def unload_if_idle(minutes=15):
         if _model_cache["model"] is not None and time.time() - _model_cache["used"] > minutes * 60:
             _model_cache["model"], _model_cache["name"] = None, None
             _tr_cache.update(model=None, name=None)
-            import gc
-            gc.collect()
+            from . import macfast
+            macfast.forget()
             return True
     return False
 
@@ -270,6 +265,7 @@ class Engine:
         self.lost = {}                # label -> seconds to wait before the next try, while that source is down
         self.abandon = threading.Event()  # Stop gave up waiting for a source that stopped answering
         self.capture = {}             # label -> the thread recording that source
+        self.writers = {}             # label -> that source's open WAV file, so Stop can close one whose thread is stuck
         self.t_start = 0.0
         self.on_partial = on_partial  # (label, text): the words heard so far, before the sentence is final
         self.partials = False
@@ -396,6 +392,13 @@ class Engine:
             t.join(timeout=1.0 if label in self.stalled else max(0.1, deadline - time.time()))
         self.abandon.set()
         self.threads[0].join(timeout=15) if self.threads else None
+        for label, t in list(self.capture.items()):  # a stuck source still has its file open, and Windows won't rename an open file
+            w = self.writers.get(label)
+            if t.is_alive() and w is not None:
+                try:
+                    w.close()  # every write already keeps the header current, so nothing heard so far is lost
+                except Exception:
+                    pass
         audio.mix_wavs(list(self.parts.values()), self.session.audio_path)
         self.session.meta["recording"] = False
         self.session.meta["duration"] = max(self.session.meta.get("duration", 0),
@@ -478,6 +481,7 @@ class Engine:
         was_paused = False
         try:
             writer = audio.open_wav_writer(self.parts[label])
+            self.writers[label] = writer
             follow = label.endswith("(computer audio)") and sys.platform == "win32"
             while True:
                 moved = None

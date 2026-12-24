@@ -928,14 +928,22 @@ function paintInterim() {
 }
 
 /* audio */
+let playerWatch = null;
+function trackPlayer() {  // the Ask box sits just above the audio player, whatever its height (it wraps to two rows on a phone)
+  const root = document.documentElement.style, p = $("#player .player");
+  if (playerWatch) { playerWatch.disconnect(); playerWatch = null; }
+  root.setProperty("--player-h", (p ? p.offsetHeight : 0) + "px");
+  if (p && window.ResizeObserver) { playerWatch = new ResizeObserver(() => root.setProperty("--player-h", p.offsetHeight + "px")); playerWatch.observe(p); }
+}
 function paintPlayer() {
   const N = S.N, el = $("#player"); if (!el) return;
-  if (!N.data.has_audio) { el.innerHTML = ""; return; }
+  if (!N.data.has_audio) { el.innerHTML = ""; trackPlayer(); return; }
   const cur = $("#aud"); if (cur && cur.getAttribute("src") === `/api/session/${encodeURIComponent(N.id)}/audio`) return;  // already there: rebuilding it would stop the replay
   if (S.rate == null) { S.rate = 1; try { const r = +localStorage.getItem("lt-rate"); if ([1, 1.5, 2].includes(r)) S.rate = r; } catch (e) { /* private window: start at normal speed */ } }
   el.innerHTML = `<div class="player"><div class="player-row"><button class="btn" id="back" type="button" aria-label="Back 10 seconds" title="Back 10 seconds">&#8634; 10s</button>
     <audio id="aud" controls preload="metadata" src="/api/session/${encodeURIComponent(N.id)}/audio"></audio>
     <div class="seg" role="group" aria-label="Playback speed">${[1, 1.5, 2].map((r) => `<button class="btn" type="button" data-rate="${r}" aria-pressed="${r === S.rate}">${r}x</button>`).join("")}</div></div></div>`;
+  trackPlayer();
   const a = $("#aud"); a.ontimeupdate = () => highlight(a.currentTime);
   a.playbackRate = S.rate;
   a.onloadedmetadata = () => { a.playbackRate = S.rate; };  // some browsers reset it when the file loads

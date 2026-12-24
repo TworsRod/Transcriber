@@ -63,6 +63,25 @@ class _Dev:
         return _Rec(self)
 
 
+class _Tracked:
+    """A WAV writer that remembers whether it was closed."""
+    def __init__(self, w):
+        self.w, self.closed = w, False
+
+    def __getattr__(self, name):
+        return getattr(self.w, name)
+
+    def close(self):
+        self.closed = True
+        self.w.close()
+
+
+def _track_writers(monkeypatch):
+    opened, real = [], audio.open_wav_writer
+    monkeypatch.setattr(audio, "open_wav_writer", lambda path: opened.append(_Tracked(real(path))) or opened[-1])
+    return opened
+
+
 def _wait(cond, secs):
     for _ in range(int(secs / 0.05)):
         if cond():
@@ -101,11 +120,13 @@ def test_a_source_that_stops_answering_gets_a_loud_warning_and_stop_still_works(
     monkeypatch.setattr(engine.Engine, "STALL_AFTER", 0.5)
     monkeypatch.setattr(engine.Engine, "WATCH_EVERY", 0.1)
     monkeypatch.setattr(engine.Engine, "STOP_WAIT", 5.0)
+    opened = _track_writers(monkeypatch)
     e, s, status, problems = _run(tmp_path, monkeypatch, {"Mic": _Dev(hang_after=40)})
     assert _wait(lambda: any("No sound is coming from 'Mic'" in m for m in problems), 10), (status, problems)
     t0 = time.time()
     e.stop()                               # must not wait for ever for a device that will never answer
     assert time.time() - t0 < 4
+    assert opened and all(w.closed for w in opened)   # Windows can't rename a file that is still open, so Stop lets go of it
     s2 = store.Session.load(s.folder)
     assert s2.has_audio and s2.meta["recording"] is False
     assert audio.wav_duration(s2.audio_path) > 3.5   # what was heard before it stopped is kept

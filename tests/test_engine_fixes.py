@@ -1,5 +1,6 @@
 """Speech-engine fixes: quiet-speech muting on Apple Silicon, the turbo model's folder name, the graphics card's number format."""
 import sys
+import time
 import types
 
 import numpy as np
@@ -131,3 +132,27 @@ def test_improving_twice_keeps_the_original_transcript(tmp_path, monkeypatch):
     kept = json.loads((s.folder / "segments_before_polish.json").read_text(encoding="utf-8"))
     assert [g["text"] for g in kept] == ["what we heard live"]            # not the first improved version
     assert [g["text"] for g in s.segments] == ["second improved version"]
+
+
+def _mac_engine_holder(monkeypatch, model_age):
+    """The speech models the app holds, plus the copy MLX Whisper keeps for itself (a class attribute that outlives ours)."""
+    holder = types.SimpleNamespace(model=object(), model_path="/fake/model")
+    monkeypatch.setitem(sys.modules, "mlx_whisper.transcribe", types.SimpleNamespace(ModelHolder=holder))
+    monkeypatch.setattr(engine, "_model_cache", {"name": "turbo", "model": object(), "used": time.time() - model_age, "device": "mac-fast"})
+    monkeypatch.setattr(engine, "_tr_cache", {"name": "small", "model": object()})
+    return holder
+
+
+def test_resetting_the_speech_model_frees_the_mac_engines_copy_too(monkeypatch):    # 8 GB Mac: the notes AI needs that memory
+    holder = _mac_engine_holder(monkeypatch, 0)
+    engine.reset_model()
+    assert holder.model is None and holder.model_path is None
+    assert engine._model_cache["model"] is None and engine._tr_cache["model"] is None
+
+
+def test_an_idle_app_frees_the_mac_engines_copy_too(monkeypatch):
+    holder = _mac_engine_holder(monkeypatch, 3600)
+    assert engine.unload_if_idle(minutes=15) is True
+    assert holder.model is None and holder.model_path is None
+    holder = _mac_engine_holder(monkeypatch, 60)                         # used a minute ago: stays loaded
+    assert engine.unload_if_idle(minutes=15) is False and holder.model is not None

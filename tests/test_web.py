@@ -370,6 +370,14 @@ def test_app_js_parses():
         assert r.returncode == 0, r.stderr
 
 
+def test_the_ask_box_stays_above_the_audio_player():
+    """Stuck to the bottom edge it sat behind the fixed player on a long note (checked in a browser at 1440, 1100, 700 and 390 px wide)."""
+    web_dir = config.APP_DIR / "web"
+    css = (web_dir / "style.css").read_text(encoding="utf-8")
+    assert "bottom: var(--player-h" in next(line for line in css.splitlines() if line.startswith(".ask-dock {"))
+    assert '"--player-h"' in (web_dir / "app.js").read_text(encoding="utf-8")   # the page keeps it equal to the player's real height
+
+
 def test_one_note_cannot_fill_the_whole_search_list(tmp_path):
     fakes.install(tmp_path, pace=0.002)
     from lt import store

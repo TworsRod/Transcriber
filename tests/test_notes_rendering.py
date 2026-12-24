@@ -16,7 +16,7 @@ def _render(markdown):
     esc = re.search(r"^const esc = .*$", src, re.M).group(0)
     fn = re.search(r"^function md\(src\) \{.*?^\}", src, re.M | re.S).group(0)
     code = f"{esc}\n{fn}\nprocess.stdout.write(md({json.dumps(markdown)}));"
-    r = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+    r = subprocess.run([NODE, "-"], input=code, capture_output=True, encoding="utf-8", timeout=30)   # utf-8 both ways: Windows defaults to cp1252
     assert r.returncode == 0, r.stderr
     return r.stdout
 
@@ -69,6 +69,7 @@ def test_parse_markdown_hands_back_tables_only_when_asked():
 
 
 def test_a_table_in_the_notes_is_a_table_in_the_word_file(tmp_path):
+    pytest.importorskip("docx")                                 # an add-on: the core-only run doesn't have it
     from docx import Document
     from lt import exporters, store
     s = store.Session.create("T", "Trial balance", root=tmp_path)
@@ -82,6 +83,7 @@ def test_a_table_in_the_notes_is_a_table_in_the_word_file(tmp_path):
 
 
 def test_a_table_in_the_notes_makes_a_pdf(tmp_path):
+    pytest.importorskip("reportlab")
     from lt import exporters, store
     s = store.Session.create("T", "Trial balance", root=tmp_path)
     out = tmp_path / "n.pdf"

@@ -1,5 +1,14 @@
 [
   {
+    "v": "2.45.5",
+    "items": [
+      "Windows: pressing Stop after a microphone or speaker froze no longer fails with a \"file is in use\" error; what was recorded before it froze is saved as normal.",
+      "The log you can share now hides your school and course folder names on Windows too, including paths written with forward slashes or lower-case letters.",
+      "Apple Silicon Macs: the speech model's memory is really given back now (before writing notes on an 8 GB Mac, and after 15 idle minutes). Before, the Mac engine kept its own copy.",
+      "The Ask box under a long note no longer hides behind the audio player when you scroll part of the way down. It now sits just above the player, on a phone as well."
+    ]
+  },
+  {
     "v": "2.45.4",
     "items": [
       "YouTube links work again on current YouTube: the add-on now also installs the two pieces YouTube needs (you will be asked to install the YouTube add-on once more, about 55 MB). It takes one video per link (a playlist or channel link is refused, not downloaded), Cancel really stops the download, and live streams and videos over 6 hours are turned away with a clear reason.",

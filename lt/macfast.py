@@ -88,6 +88,21 @@ class Model:
         return iter([Seg(s) for s in r["segments"] if keep(s)]), Info(r.get("language"))
 
 
+def forget():
+    """Give the Mac engine's memory back. MLX Whisper keeps the model it last used in a class attribute, so dropping our own
+    reference frees nothing; clear that one too (it is only there once mlx_whisper has been imported), then let MLX release its cache."""
+    holder = getattr(sys.modules.get("mlx_whisper.transcribe"), "ModelHolder", None)
+    if holder is not None:
+        holder.model = holder.model_path = None
+    import gc
+    gc.collect()
+    try:
+        import mlx.core as mx
+        mx.clear_cache()
+    except Exception:  # not a Mac with MLX, or an older MLX without this call
+        pass
+
+
 def _fetch(name, mb, find_local_only=False):
     from huggingface_hub import snapshot_download
     from pathlib import Path

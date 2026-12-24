@@ -68,7 +68,11 @@ def scrub(text, extra=()):
     text = re.sub(r'File "[^"\n]{0,400}?([\\/]Lib[\\/][^"\n]+)"', r'File "<python>\1"', text)
     text = re.sub(r'File "[^"\n]{0,400}?([\\/]site-packages[\\/][^"\n]+)"', r'File "<python>\1"', text)  # which library failed is worth keeping
     for folder, tag in ((config.DATA_DIR, "<data folder>"), (config.APP_DIR, "<app>"), (Path.home(), "<home>")):  # the notes folder sits inside home
-        text = text.replace(str(folder), tag)
+        raw = str(folder)
+        if not raw.strip("\\/"):  # a home that is just "/" has no name to hide, and would wipe every slash from the log
+            continue
+        for form in {raw, raw.replace("\\", "/"), raw.replace("/", "\\")}:  # Windows paths turn up with either slash, in any case
+            text = re.sub(re.escape(form), tag, text, flags=re.I)
     text = re.sub(r"(<data folder>[\\/])\d{4}-\d{2}-\d{2}_[^\\/\s'\"]*", r"\1<note>", text)  # a note's folder name holds its module
     text = re.sub(r"<home>((?:[\\/][^\\/\n'\"]+)+)", _hide_home_path, text)  # school, course and folder names inside the home folder
     text = re.sub(r"((?:\\\\){1,2})[A-Za-z0-9_.$-]{2,}(?=\\)", r"\1<host>", text)  # a network share's computer name (before names are swapped)
