@@ -273,7 +273,7 @@ class AppState:
         finally:
             self._start_lock.release()
 
-    def _start_recording(self, use_computer, use_mic, module, template=None, only=None, slides=False):
+    def _start_recording(self, use_computer, use_mic, module, template=None, only=None, slides=False, computer_source=""):
         from . import engine as eng
         if self.recording:
             raise ApiError("Already recording.")
@@ -282,19 +282,22 @@ class AppState:
         computer, mics = ({}, {}) if only else self.devices(refresh=True)  # headphones may have been plugged in since the app opened
         sources = dict(only or {})
         if use_computer and computer:
-            label = next(iter(computer))
+            want = computer_source or self.settings.get("computer_source")  # a Mac can offer two: BlackHole and its own tap
+            label = want if want in computer else next(iter(computer))
             sources[label] = computer[label]
         if use_mic and mics:
             label = next(iter(mics))
             sources[label] = mics[label]
         if not sources:
             if use_computer and not computer:
-                raise ApiError("No computer audio found. On a Mac, install BlackHole first (see Settings > Updates & help).")
+                raise ApiError("No computer audio found. A Mac needs macOS 14.2 or later, or BlackHole (see Settings > Updates & help).")
             raise ApiError("No microphone found. Check that one is plugged in and allowed.")
         s = self.settings
         if not only:
             s["use_computer"], s["use_mic"], s["module"] = bool(use_computer), bool(use_mic), module
             s["capture_slides"] = bool(slides)
+            if computer_source in computer:
+                s["computer_source"] = computer_source
             self.save_settings()
         lang = eng.LANGUAGES.get(s.get("language", "English"), "en")
         # one switch: with English or Auto-detect only the stretches in other languages are translated; with another language, everything

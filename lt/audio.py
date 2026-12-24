@@ -5,6 +5,7 @@ import wave
 
 import numpy as np
 
+from . import mactap
 from .config import SAMPLE_RATE
 
 
@@ -68,7 +69,9 @@ def list_sources():
     virtual.sort(key=lambda nm: "blackhole" not in nm[0].lower())  # BlackHole first, so it is the default pick
     for name, m in virtual:
         computer[f"{name} (computer audio)"] = m
-    if sys.platform == "darwin" and not virtual:
+    if sys.platform == "darwin" and mactap.supported():  # macOS can record its own sound; after BlackHole, so that stays the default
+        computer[mactap.LABEL] = mactap.TapSource()
+    if sys.platform == "darwin" and not computer:
         print(f"Mac: no BlackHole-style input among {len(mics)} input devices. Install BlackHole 2ch, then quit and reopen the app.", file=sys.stderr)
     return computer, mics
 

@@ -258,6 +258,7 @@ class Engine:
         self._last_level = 0.0
         self.warned_silent = False
         self.warned_src = set()
+        self.silent_hints = {}        # label -> what to tell the student if that source hears nothing at all
         self.on_problem = None        # (text): something the student must not miss (a toast), as well as the status line
         self.last_block = {}          # label -> when sound last arrived from that source
         self.stalled, self.disk_full = set(), set()
@@ -307,6 +308,14 @@ class Engine:
         self.session.meta["multi_source"] = len(sources) > 1
         self.session.meta["language"] = language
         self.session.save()
+        slow = [d for d in sources.values() if hasattr(d, "prepare")]  # the Mac sound tap: opened now, so the sources start level
+        for dev in slow:
+            dev.prepare()
+        if self.stop_flag.is_set():
+            for dev in slow:
+                dev.close()
+            return
+        self.silent_hints = {l: d.silent_hint for l, d in sources.items() if getattr(d, "silent_hint", "")}
         self.parts = {}
         loop = [l for l in sources if l.endswith("(computer audio)")]
         # a microphone next to speakers hears the computer's sound too: learn it from the computer audio and subtract it
@@ -571,6 +580,7 @@ class Engine:
                 writer.close()
 
     SILENT = 0.004  # louder than this counts as sound
+    NOT_ALLOWED_AFTER = 15.0  # a source with a silent_hint that has heard exact zeros this long gets the hint
 
     def _level(self, label, block):
         rms = float(np.sqrt(np.mean(block ** 2))) if len(block) else 0.0
@@ -579,13 +589,21 @@ class Engine:
         if self.on_level and now - self._last_level > 0.2:  # 5 meter updates a second is plenty
             self._last_level = now
             self.on_level(label, min(1.0, rms * 8))
-        if not self.warned_silent and self.elapsed() > 10 and self.peaks and max(self.peaks.values()) < self.SILENT:
+        hint = self.silent_hints.get(label)
+        if (not self.warned_silent and self.elapsed() > 10 and self.peaks and max(self.peaks.values()) < self.SILENT
+                and len(self.silent_hints) < len(self.parts)):  # not about a microphone when the Mac's own sound is all there is
             self.warned_silent = True  # only if every source is silent, so an idle Zoom track doesn't nag
             self.on_status("No sound heard yet. Check the right microphone is chosen and not muted.")
-        elif label.endswith("(computer audio)") and label not in self.warned_src and self.elapsed() > 10 and self.peaks.get(label, 1) < self.SILENT:
+        elif (label.endswith("(computer audio)") and label not in self.warned_src
+              and self.elapsed() > (self.NOT_ALLOWED_AFTER if hint else 10) and self.peaks.get(label, 1) < self.SILENT):
             self.warned_src.add(label)  # the computer's own sound is silent while something else is not
-            out = "Windows is playing through the same output you ticked" if sys.platform == "win32" else "the Mac's sound output is your Multi-Output Device (speakers + BlackHole)"
-            self.on_status(f"No computer sound heard yet. Check the video is playing, the volume is up, and {out}.")
+            if hint and self.peaks[label] == 0.0:  # exact zeros: not allowed to record, or nothing has played at all
+                self._alert(hint)
+            elif hint:  # the Mac sound tap hears something, only very quietly: no output device to set up
+                self.on_status("No computer sound heard yet. Check the video is playing and its volume is up.")
+            else:
+                out = "Windows is playing through the same output you ticked" if sys.platform == "win32" else "the Mac's sound output is your Multi-Output Device (speakers + BlackHole)"
+                self.on_status(f"No computer sound heard yet. Check the video is playing, the volume is up, and {out}.")
 
     ECHO_HOLD = 4.0  # seconds a microphone line waits, so the computer audio's version of the same words is written first
 

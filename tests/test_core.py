@@ -750,6 +750,7 @@ def test_mac_lists_blackhole_as_computer_audio_without_loopback(monkeypatch):
     sc = NS(all_speakers=boom, all_microphones=lambda include_loopback: mics, default_microphone=lambda: mics[0])
     monkeypatch.setattr(audio, "import_soundcard", lambda: sc)
     monkeypatch.setattr(audio.sys, "platform", "darwin")
+    monkeypatch.setattr(audio.mactap, "supported", lambda: False)  # an older Mac: the built-in tap has its own tests
     computer, got = audio.list_sources()
     assert list(computer) == ["BlackHole 2ch (computer audio)"] and "MacBook Air Microphone" in got
 

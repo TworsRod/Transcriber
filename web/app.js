@@ -357,6 +357,7 @@ function homeView() {
     <div class="source-panel" id="src-panel" hidden>
       <label class="check"><input type="checkbox" id="use-mic"><span>Microphone<small>For lectures and seminars in the room.</small></span></label>
       <label class="check"><input type="checkbox" id="use-comp"><span>Computer audio<small>For Zoom, Teams and videos. <span id="comp-note"></span></small></span></label>
+      <div class="field" id="comp-pick" hidden><label for="comp-src">Record the computer's sound from</label><select id="comp-src"></select></div>
       <label class="check"><input type="checkbox" id="use-slides"><span>Capture the lesson's slides<small>Saves a picture of the Zoom or Teams window when the slide changes. Only that window, never your screen.</small></span></label>
       <div class="field"><label for="tpl">Note style</label><select id="tpl">${Object.entries(st.templates || {}).map(([k, v]) => `<option value="${k}" ${k === (s.template || "lecture") ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
       <div class="field"><label for="module">Module (optional)</label><input id="module" type="text" list="modules-list" placeholder="e.g. ACC201" autocomplete="off"><datalist id="modules-list">${(st.modules || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
@@ -384,13 +385,18 @@ function homeView() {
   };
   [mic, comp, mod].forEach((el) => el.addEventListener("input", line)); line();
   api("/api/devices").then((d) => {
-    if (!d.computer.length) { $("#comp-note").textContent = S.state.platform === "darwin" ? "Needs BlackHole on a Mac. After installing it, quit and reopen this app. See Settings, Updates & help." : "None found."; if (!d.computer.length) { comp.checked = false; comp.disabled = true; line(); } }
+    if (!d.computer.length) { $("#comp-note").textContent = S.state.platform === "darwin" ? "A Mac needs macOS 14.2 or later, or BlackHole. After installing BlackHole, quit and reopen this app. See Settings, Updates & help." : "None found."; if (!d.computer.length) { comp.checked = false; comp.disabled = true; line(); } }
+    const own = (l) => l.startsWith("Mac sound"); // the Mac's own sound (lt/mactap.py), offered beside BlackHole or alone
+    if (d.computer.length > 1 && d.computer.some(own)) {
+      $("#comp-src").innerHTML = d.computer.map((l) => `<option value="${esc(l)}" ${l === s.computer_source ? "selected" : ""}>${esc(own(l) ? "Mac sound (new, test it first)" : l.replace(/ \(computer audio\)$/, ""))}</option>`).join("");
+      $("#comp-pick").hidden = false;
+    } else if (d.computer.some(own)) $("#comp-note").textContent = "New on a Mac: test it before you rely on it.";
     if (!d.mics.length) { mic.disabled = true; mic.checked = false; if (d.computer.length) comp.checked = true; line(); }
   }).catch(fail);
   $("#go").onclick = async () => {
     const b = $("#go"); b.disabled = true; $("#go-label").textContent = "Getting ready...";
     try {
-      const r = await api("/api/record/start", { body: { mic: mic.checked, computer: comp.checked, module: mod.value.trim(), template: $("#tpl").value, slides: $("#use-slides").checked } });
+      const r = await api("/api/record/start", { body: { mic: mic.checked, computer: comp.checked, computer_source: $("#comp-src").value, module: mod.value.trim(), template: $("#tpl").value, slides: $("#use-slides").checked } });
       S.recordingId = r.id; S.status = S.status || "Getting ready..."; location.hash = "#/n/" + encodeURIComponent(r.id);
     } catch (e) { fail(e); b.disabled = false; $("#go-label").textContent = "Start recording"; }
   };
@@ -1129,7 +1135,8 @@ function settingsView() {
     <div class="row"><button class="btn" id="chk" type="button">Check for updates</button><button class="btn btn-primary" id="upd2" type="button" ${st.update ? "" : "hidden"}>Update now</button><span class="hint" id="upd-msg"></span></div><div class="row" id="rb-row" hidden><button class="btn" id="rb" type="button">Go back to the previous version</button><span class="hint" id="rb-msg"></span></div>
     <div class="row"><button class="btn" id="cl-btn" type="button" aria-expanded="false">Show all changes</button></div><div id="cl" hidden></div>
     <h3>Help</h3>
-    <details><summary>Record Zoom, Teams or videos on a Mac</summary><p>Macs can't record their own sound without a free helper. Install BlackHole 2ch from existential.audio/blackhole, open Audio MIDI Setup, press +, choose Create Multi-Output Device, tick your speakers and BlackHole 2ch, then pick that device under System Settings, Sound, Output while you record.</p></details>
+    <details><summary>Record Zoom, Teams or videos on a Mac</summary><p>On macOS 14.2 or later, tick Computer audio on the Home page. This is new, so try it before a lecture that matters: record half a minute of a video and check the words appear. If macOS asks whether Terminal may record system audio, choose Allow. If nothing is heard, open System Settings, Privacy & Security, Screen & System Audio Recording, add Terminal under System Audio Recording Only, then quit Terminal and open the app again.</p>
+    <p>The older way still works, and older Macs need it: install BlackHole 2ch from existential.audio/blackhole, open Audio MIDI Setup, press +, choose Create Multi-Output Device, tick your speakers and BlackHole 2ch, then pick that device under System Settings, Sound, Output while you record. With BlackHole installed, Home lets you choose which of the two to use.</p></details>
     <details><summary>The notes don't appear</summary><p>Notes need Ollama. Open the Ollama app and leave it running, then press Write notes. First time only: in Terminal or Command Prompt run <code>ollama pull llama3.2:3b</code>.</p></details>
     <details><summary>Keyboard shortcuts</summary><p>Alt+R starts or stops recording. Alt+P pauses or resumes recording. Alt+F flags the moment you just heard. Alt+C opens tiny captions that stay on top of Zoom or a video (Chrome and Edge). Alt+N jumps to your own notes while recording. Alt+/ goes to search. On a Mac, use Option instead of Alt.</p></details>
     <details><summary>The text lags behind the speaker</summary><p>Choose a smaller speech model (base or tiny) under Accuracy & speed, or turn off "Show words as they're spoken". Keeping the microphone close helps more than any setting.</p></details>

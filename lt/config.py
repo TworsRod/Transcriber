@@ -38,6 +38,7 @@ DEFAULT_SETTINGS = {
     "auto_separate": False,
     "live_notes_min": 0,
     "use_computer": True,
+    "computer_source": "",  # which computer-audio source, when a Mac offers two
     "use_mic": True,
     "auto_improve": False,
     "auto_notes": True,
@@ -66,7 +67,7 @@ DEFAULT_SETTINGS = {
 
 
 # Things that belong to one computer (its devices, graphics card, installed models, folders, screen). Everything else is shared.
-DEVICE_KEYS = {"whisper_model", "notes_model", "use_gpu", "fast_mac", "bench_model", "gpu_libs_installed", "backup_dir", "use_computer", "use_mic",
+DEVICE_KEYS = {"whisper_model", "notes_model", "use_gpu", "fast_mac", "bench_model", "gpu_libs_installed", "backup_dir", "use_computer", "computer_source", "use_mic",
                "tray", "battery_mode", "translate_model", "capture_slides", "reduce_noise", "live_typing", "live_speakers", "auto_separate", "ui_text", "ui_contrast",
                "ui_theme", "home_ripple", "onboarded", "seen_version", "selfcheck_at"}
 _machine = []

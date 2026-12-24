@@ -287,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["record", "start"] and m == "POST":
             b = self._body_json()
             sess = a.start_recording(bool(b.get("computer")), bool(b.get("mic")), (b.get("module") or "").strip(),
-                                     b.get("template"), slides=bool(b.get("slides")))
+                                     b.get("template"), slides=bool(b.get("slides")), computer_source=str(b.get("computer_source") or ""))
             return self._json({"id": sess.folder.name})
         if parts == ["record", "stop"] and m == "POST":
             return self._json({"id": a.stop_recording()})
