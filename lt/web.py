@@ -487,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
             if a.recording:
                 raise ApiError("Stop recording first, then test your setup.")
             from . import selftest
-            return self._json({"results": selftest.run(a.notes_model(), a.resolve_model(False))})
+            return self._json({"results": selftest.run(a.notes_model(), a.resolve_model(False), computer_source=a.settings.get("computer_source"))})
         if parts == ["storage"] and m == "GET":
             return self._json(maintenance.usage())
         if parts == ["storage", "delete-audio"] and m == "POST":

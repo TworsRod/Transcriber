@@ -55,11 +55,13 @@ Install from https://ollama.com and leave it running. Then in Terminal / Command
 (about 2 GB). With 16 GB RAM or more, `ollama pull qwen2.5:7b` gives better notes: type that name in the "Notes AI model" box.
 
 ### 4. Mac only: computer audio (Zoom, Teams, videos)
-Macs can't record their own sound without a helper. Install the free **BlackHole 2ch** (https://existential.audio/blackhole/):
+On macOS 14.2 or later the app can record the Mac's own sound: tick **Computer audio** on the Home page. This is new, so try it on a video before a lecture that matters. If macOS asks whether Terminal may record system audio, choose Allow. If nothing is heard, open System Settings > Privacy & Security > Screen & System Audio Recording, add Terminal under **System Audio Recording Only**, then quit Terminal and open the app again.
+
+The older way still works, and older Macs need it. Install the free **BlackHole 2ch** (https://existential.audio/blackhole/):
 1. Open **Audio MIDI Setup** > **+** (bottom left) > **Create Multi-Output Device**.
 2. Tick your speakers/headphones **and** BlackHole 2ch.
 3. In System Settings > Sound > Output, choose that Multi-Output Device while recording.
-4. In the app, BlackHole shows up as "computer audio".
+4. In the app, BlackHole shows up as "computer audio". With both ways available, Home lets you pick one.
 
 Windows needs nothing extra. The microphone works on both (allow microphone access if asked).
 
@@ -135,7 +137,7 @@ Inside `TranscribeNotes`: one folder per session (named by date and module) hold
 **Adding and deleting in the Library:** **Add recording...** transcribes an audio/video file into the library (and asks which module it belongs to). **Add transcript...** adds an existing transcript or notes file (.txt, .md, .docx, .pdf): it has no audio or timestamps, but you can still search it, make notes, translate, export and ask questions about it. **Delete** moves the session to the Recycle Bin (Windows) or Trash (Mac), so you can restore it from there. To change a session's title or module, edit the boxes above the transcript and press **Save details**.
 
 ## If something goes wrong
-- *No computer audio option on Mac:* BlackHole isn't installed, or restart the app after installing.
+- *No computer audio option on Mac:* your macOS is older than 14.2 and BlackHole isn't installed (restart the app after installing it).
 - *"Ollama isn't running":* open the Ollama app and try again.
 - *Choppy or delayed text:* use a smaller accuracy/speed option and close other heavy apps.
 - Only record lectures and meetings where recording is allowed; check your school's policy and tell people on calls.

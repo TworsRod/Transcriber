@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, engine, llm
+from . import audio, engine, llm, mactap
 
 PING_HZ = 1000
 
@@ -81,13 +81,15 @@ def _computer_row(label, dev):
     if heard_ping(heard):
         return _row("Computer audio", True, f"Played a ping and heard it through {name}, so Zoom, Teams and videos will be recorded.")
     fail = f"Played a ping but {name} didn't hear it, so a class on Zoom would record silent. "
+    if isinstance(dev, mactap.TapSource):  # the Mac's own sound: no BlackHole or output device involved
+        return _row("Computer audio", False, fail + "To let Terminal record it, " + mactap.ALLOW)
     if sys.platform == "darwin":
         return _row("Computer audio", False, fail + "In System Settings > Sound > Output, choose your Multi-Output Device (speakers + BlackHole) "
                     "and turn the volume up. If it's already chosen, allow Terminal under Privacy & Security > Microphone, then reopen the app.")
     return _row("Computer audio", False, fail + "Turn the volume up, check nothing is muted, and check your sound plays through this device.")
 
 
-def run(notes_model, speech_model, progress=lambda m: None):
+def run(notes_model, speech_model, progress=lambda m: None, computer_source=""):
     out = []
     progress("Looking for microphones...")
     try:
@@ -107,10 +109,10 @@ def run(notes_model, speech_model, progress=lambda m: None):
         out.append(_row("Microphone", False, "No microphone found. Plug one in, or allow microphone access for this app."))
     if computer:
         progress("Playing a ping...")
-        label = next(iter(computer))  # the one a recording would use
+        label = computer_source if computer_source in computer else next(iter(computer))  # the one a recording would use
         out.append(_computer_row(label, computer[label]))
     else:
-        out.append(_row("Computer audio", False, "Not found. On a Mac this needs BlackHole (see Help). Windows should have it already."))
+        out.append(_row("Computer audio", False, "Not found. A Mac needs macOS 14.2 or later, or BlackHole (see Help). Windows should have it already."))
     progress("Checking the AI helper...")
     try:
         llm.check_model(notes_model)
