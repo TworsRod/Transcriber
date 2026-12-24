@@ -49,7 +49,7 @@ def test_study_endpoints(tmp_path):
     try:
         sid = json.loads(_call(port, "/api/sessions")[1])["sessions"][0]["id"]
         base = f"/api/session/{sid}/study"
-        assert json.loads(_call(port, base)[1]) == {"cards": [], "questions": []}
+        assert json.loads(_call(port, base)[1]) == {"cards": [], "questions": [], "unheard": []}
         try:
             _call(port, base + ".csv")
             assert False

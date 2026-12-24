@@ -699,7 +699,7 @@ function paintPanel() {
     $("#mk-cards").onclick = () => make("cards"); $("#mk-qs").onclick = () => make("questions");
     api(base).then((r) => {
       const list = (title, items) => items.length ? `<h3>${title} (${items.length})</h3><ul class="cards">${items.map((c) => `<li><details><summary>${esc(c.q)}</summary><p>${esc(c.a)}</p></details></li>`).join("")}</ul>` : "";
-      $("#study-out").innerHTML = list("Flashcards", r.cards) + list("Practice questions", r.questions);
+      $("#study-out").innerHTML = list("Flashcards", r.cards) + list("Practice questions", r.questions) + unheardHtml(r.unheard);
       $("#anki").hidden = !(r.cards.length || r.questions.length);
       if (r.cards.length) $("#mk-cards").textContent = "Make flashcards again";
       if (r.questions.length) $("#mk-qs").textContent = "Make questions again";
@@ -752,6 +752,9 @@ function paintJobs() {
   }).join("");
 }
 
+// numbers the AI wrote that were never said, typed or on a slide (lt/factcheck.py)
+const unheardHtml = (list) => (list && list.length ? `<p class="unheard">Not heard in the lecture: ${list.map(esc).join(", ")}. Check these.</p>` : "");
+
 /* notes / transcript bodies */
 let notesRaf = 0;
 function schedulePaintNotes() { if (!notesRaf) notesRaf = requestAnimationFrame(() => { notesRaf = 0; paintNotes(); }); }
@@ -762,11 +765,11 @@ function paintNotes() {
   if (N.tab !== "notes") return;
   if (N.editing) {
     el.innerHTML = `<label class="sr" for="ed">Edit notes</label><textarea class="notes-editor" id="ed">${esc(d.notes)}</textarea><p class="hint">Changes save automatically.</p>`;
-    const ed = $("#ed"); ed.focus(); ed.oninput = debounce(() => { N.data.notes = ed.value; api(`/api/session/${encodeURIComponent(N.id)}/notes`, { body: { text: ed.value } }).catch(fail); }, 700);
+    const ed = $("#ed"); ed.focus(); ed.oninput = debounce(() => { N.data.notes = ed.value; api(`/api/session/${encodeURIComponent(N.id)}/notes`, { body: { text: ed.value } }).then((r) => { N.data.unheard = r.unheard; }).catch(fail); }, 700);
     return;
   }
   const live = d.live_notes && d.live_notes.trim();
-  if (d.notes.trim() || N.streaming) { el.innerHTML = `${N.streaming ? "" : pointsHtml(d)}<div class="notes ${N.streaming ? "caret" : ""}">${md(d.notes)}</div>`; bindPoints(el); return; }
+  if (d.notes.trim() || N.streaming) { el.innerHTML = `${N.streaming ? "" : pointsHtml(d)}<div class="notes ${N.streaming ? "caret" : ""}">${md(d.notes)}</div>${N.streaming ? "" : unheardHtml(d.unheard)}`; bindPoints(el); return; }
   if (d.live) {
     if ($("#mine")) {  // already typing here: only refresh the AI notes underneath, never the box
       const box = $("#live-notes"), html = live ? md(d.live_notes) : "";

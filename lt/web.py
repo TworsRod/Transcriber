@@ -23,6 +23,13 @@ from . import backup, config, downloads, exporters, extras, factcheck, index, ll
 from .state import changelog, whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppState, _read_json, eng_models, meta_card, open_folder
 
 
+def _heard(s):
+    """Everything a figure in the notes can fairly come from: what was said, what was typed, and the module's slides."""
+    proj = projects.Project(s.meta.get("module", ""))
+    slides = [p.get("text", "") for p in proj.pages()] if proj.exists else []
+    return "\n".join([s.plain_text(with_speaker=False), store.strip_points(s.read_text("my_notes.md")), *slides])
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "LiveTranscriber"
     protocol_version = "HTTP/1.1"
@@ -595,6 +602,7 @@ class Handler(BaseHTTPRequestHandler):
                 "people": projects.Project(s.meta.get("module", "")).people,
                 "writing_notes": a.busy_with(sid, "notes"),
                 "flags": s.meta.get("flags", []),
+                "unheard": factcheck.unheard_figures(s.read_text("notes.md"), _heard(s)),
                 "chapters": _read_json(s, "chapters.json"),
                 "slides": slides_mod.load(s.folder),
             })
@@ -619,9 +627,10 @@ class Handler(BaseHTTPRequestHandler):
             s.write_text("my_notes.md", self._body_json().get("text", ""))
             return self._json({"ok": True})
         if rest == ["notes"] and m == "POST":
-            s.save_notes(self._body_json().get("text", ""))
+            text = self._body_json().get("text", "")
+            s.save_notes(text)
             self.app.hub.publish("sessions")
-            return self._json({"ok": True})
+            return self._json({"ok": True, "unheard": factcheck.unheard_figures(text, _heard(s))})
         if len(rest) == 2 and rest[0] == "translation" and m == "GET":
             if not re.fullmatch(r"[a-z0-9_]+", rest[1]):
                 raise ApiError("Couldn't find that.", 404)
@@ -700,7 +709,9 @@ class Handler(BaseHTTPRequestHandler):
         if rest == ["recipe"] and m == "POST":
             return self._json(self.app.run_recipe(self._body_json().get("id", ""), sid=sid))
         if rest == ["study"] and m == "GET":
-            return self._json(study.load(s))
+            d = study.load(s)
+            text = "\n".join(f"{c.get('q', '')} {c.get('a', '')}" for c in d["cards"] + d["questions"])
+            return self._json({**d, "unheard": factcheck.unheard_figures(text, _heard(s))})
         if rest == ["study"] and m == "POST":
             return self._json(self.app.make_study(sid, self._body_json().get("kind", "")))
         if rest == ["study.csv"] and m == "GET":

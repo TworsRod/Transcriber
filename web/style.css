@@ -229,6 +229,7 @@ summary { cursor: pointer; font-weight: 600; }
 .cards summary { cursor: pointer; }
 .cards p { margin: 0 0 10px; padding-left: 1.1em; color: var(--muted); white-space: pre-wrap; }
 .section h3 { font-size: .95rem; margin-top: 8px; }
+.unheard { margin: 14px 0 0; padding: 10px 14px; border-radius: var(--r); background: var(--warn-bg); border: 1px solid var(--line); }
 .points { margin-bottom: 14px; }
 .points ul { list-style: none; margin: 8px 0 4px; padding: 0; }
 .points li { display: flex; gap: 12px; padding: 3px 0; }
