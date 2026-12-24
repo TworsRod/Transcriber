@@ -128,13 +128,25 @@ class Segmenter:
         del self.hist[:-160]  # about the last 20 s
         if len(self.buf) < self.min_n:
             return None
-        paused = self._rms(self.buf[-self.pause_n:]) < self.threshold()
-        if paused or len(self.buf) >= self.max_n:
+        if self._rms(self.buf[-self.pause_n:]) < self.threshold():
             return self.flush()
+        if len(self.buf) >= self.max_n:  # no pause for a long stretch: cut where it's quietest, not through the middle of a word
+            return self.flush(self._quiet_point())
         return None
 
-    def flush(self):
-        chunk, self.buf = self.buf, np.zeros(0, dtype=np.float32)
+    def _quiet_point(self):
+        """The quietest 50 ms of the last 3 seconds (a sample count into the buffer)."""
+        win = SAMPLE_RATE // 20
+        if len(self.buf) < 4 * SAMPLE_RATE:
+            return len(self.buf)
+        look = self.buf[-3 * SAMPLE_RATE:-win]
+        quiet = np.sqrt((look[:len(look) // win * win].reshape(-1, win) ** 2).mean(axis=1))
+        return len(self.buf) - 3 * SAMPLE_RATE + int(quiet.argmin()) * win + win // 2
+
+    def flush(self, upto=None):
+        """Hand out the buffered audio (or just the first `upto` samples of it; the rest starts the next chunk)."""
+        n = len(self.buf) if upto is None else upto
+        chunk, self.buf = self.buf[:n], self.buf[n:]
         self.flushed = True
         start = self.consumed / SAMPLE_RATE
         self.consumed += len(chunk)

@@ -76,11 +76,22 @@ def _libs_load():
     return None
 
 
+def compute_type():
+    """The number format to run the card in: half precision where it is supported (GTX 16 series, RTX and newer);
+    older cards (GTX 10 series) run an 8-bit version instead, because the library would otherwise widen the model to double the memory."""
+    try:
+        import ctranslate2
+        have = ctranslate2.get_supported_compute_types("cuda")
+    except Exception:
+        return "float16"
+    return next((t for t in ("float16", "int8_float32", "int8", "float32") if t in have), "float16")
+
+
 def _smoke_test(model_name):
     """Run the real model on the GPU in a separate process, so a crash can't take the app with it."""
     code = (f"import sys; sys.path.insert(0, {str(config.APP_DIR)!r})\nfrom lt import gpu; gpu.activate()\n"
             "import numpy as np\nfrom faster_whisper import WhisperModel\n"
-            f"m=WhisperModel({model_name!r},device='cuda',compute_type='float16',local_files_only=True)\n"
+            f"m=WhisperModel({model_name!r},device='cuda',compute_type=gpu.compute_type(),local_files_only=True)\n"
             "list(m.transcribe(np.zeros(16000*2,dtype='float32'),language='en')[0])\nprint('GPU_OK')")
     try:
         r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=180)

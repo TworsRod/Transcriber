@@ -76,7 +76,7 @@ def load_model(name, progress=lambda m: None):
         from . import config as _cfg, gpu
         if _cfg.load_settings().get("use_gpu", "auto") == "auto" and model_downloaded(name) and gpu.status(name).get("ok"):
             try:  # proven by a separate test run; if it still fails, quietly carry on with the processor
-                _model_cache["model"] = WhisperModel(name, local_files_only=True, device="cuda", compute_type="float16")
+                _model_cache["model"] = WhisperModel(name, local_files_only=True, device="cuda", compute_type=gpu.compute_type())
                 _model_cache["device"] = "gpu"
             except Exception:
                 gpu.forget_failure()
@@ -147,7 +147,7 @@ MODEL_FOLDER = {"turbo": "faster-whisper-large-v3-turbo", "distil-large-v3": "fa
 def _model_roots(name):
     hub = Path.home() / ".cache" / "huggingface" / "hub"
     folder = MODEL_FOLDER.get(name, f"faster-whisper-{name}")
-    return [hub / f"models--{org}--{folder}" for org in ("Systran", "mobiuslabs", "deepdml")]
+    return [hub / f"models--{org}--{folder}" for org in ("Systran", "mobiuslabsgmbh", "deepdml")]
 
 
 def _download_model(name, opts):
@@ -492,7 +492,8 @@ class Engine:
                             data = rec.record(numframes=SAMPLE_RATE // 8)
                             if label in self.lost:
                                 self._source_is_back(label, writer, seg)
-                            self.last_block[label] = time.time()
+                            # a phone fills a quiet spell with silence to keep time, so it says when real sound last came
+                            self.last_block[label] = getattr(rec, "last_audio", 0.0) or time.time()
                             if self.paused.is_set():  # keep the device drained, but throw the sound away: not saved, not transcribed
                                 if not was_paused:
                                     was_paused = True

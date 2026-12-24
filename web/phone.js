@@ -1,13 +1,21 @@
 (() => {
   const base = location.pathname.replace(/\/+$/, "");
   const $ = (id) => document.getElementById(id);
-  let recording = false, stream, ctx, node, src, wake, timer, sendChain = Promise.resolve(), pcm = [], pos = 0, acc = 0, cnt = 0, failures = 0;
+  let recording = false, stream, ctx, node, src, wake, timer, sendChain = Promise.resolve(), pcm = [], pos = 0, acc = 0, cnt = 0, failures = 0, queued = 0;
+  const MAX_QUEUE = 45;   // seconds of sound waiting to be sent; past this the link is dead, and older sound would arrive too late to matter
+  const LOST = "Lost touch with the computer. Check that both are on the same Wi-Fi.";
 
-  const post = async (path, body, raw) => {
-    const r = await fetch(base + path, { method: "POST", credentials: "same-origin", body: raw || JSON.stringify(body || {}), headers: raw ? { "Content-Type": "application/octet-stream" } : { "Content-Type": "application/json" } });
-    let j = {}; try { j = await r.json(); } catch (e) { /* no body */ }
-    if (!r.ok) throw new Error(j.error || "The computer didn't accept that.");
-    return j;
+  // Every request has a time limit: a link that stalls without failing would otherwise hold all later sound (and the Stop button) behind it.
+  const post = async (path, body, raw, ms = 8000) => {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+    try {
+      const r = await fetch(base + path, { method: "POST", credentials: "same-origin", signal: ac.signal, body: raw || JSON.stringify(body || {}), headers: raw ? { "Content-Type": "application/octet-stream" } : { "Content-Type": "application/json" } });
+      let j = {}; try { j = await r.json(); } catch (e) { /* no body */ }
+      if (!r.ok) throw new Error(j.error || "The computer didn't accept that.");
+      return j;
+    } catch (e) {
+      throw e.name === "AbortError" ? new Error("The computer didn't answer. Check that both are on the same Wi-Fi.") : e;
+    } finally { clearTimeout(t); }
   };
   const say = (t) => { $("status").textContent = t; };
   const fail = (t) => { $("err").textContent = t || ""; };
@@ -15,13 +23,16 @@
   function send(force) {
     if (pcm.length < (force ? 1 : 16000)) return;
     const chunk = new Int16Array(pcm.splice(0, pcm.length));
-    sendChain = sendChain.then(() => post("/audio", null, chunk.buffer)).then(() => { failures = 0; fail(""); }).catch(() => {
-      failures++; if (failures >= 3) fail("Lost touch with the computer. Check that both are on the same Wi-Fi.");
-    });
+    if (queued >= MAX_QUEUE) { fail(LOST); return; }   // the backlog is full: drop this second instead of growing without end
+    queued++;
+    sendChain = sendChain.then(() => post("/audio", null, chunk.buffer, 5000)).then(() => { failures = 0; fail(""); }).catch(() => {
+      failures++; if (failures >= 2) fail(LOST);
+    }).then(() => { queued--; });
     return sendChain;
   }
 
   function onAudio(e) {
+    if (!recording) return;   // before the computer has said yes, there is nowhere to send it
     const f = e.inputBuffer.getChannelData(0), ratio = ctx.sampleRate / 16000;
     let sum = 0;
     for (let i = 0; i < f.length; i++) {
@@ -32,23 +43,32 @@
     send(false);
   }
 
+  // The screen lock is let go whenever the page is hidden (another app, a call). Ask again when it is back, or the phone locks mid-lecture.
+  const keepAwake = async () => { try { wake = await navigator.wakeLock.request("screen"); } catch (e) { /* not available, or the phone said no */ } };
+  document.addEventListener("visibilitychange", () => { if (recording && document.visibilityState === "visible") keepAwake(); });
+
   async function begin() {
     fail(""); $("go").disabled = true; say("Starting...");
+    let told = false;
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("This page isn't allowed to use the microphone. Open the link from the QR code again and accept the security warning.");
+      ctx = new (window.AudioContext || window.webkitAudioContext)(); const ready = ctx.resume();   // made right here in the tap: an iPhone only lets sound start from one
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
-      await post("/record", { action: "start" });
-      ctx = new (window.AudioContext || window.webkitAudioContext)(); await ctx.resume();
+      await ready;
       src = ctx.createMediaStreamSource(stream);
       node = ctx.createScriptProcessor(4096, 1, 1);
       node.onaudioprocess = onAudio;
       const mute = ctx.createGain(); mute.gain.value = 0;
       src.connect(node); node.connect(mute); mute.connect(ctx.destination);
-      try { wake = await navigator.wakeLock.request("screen"); } catch (e) { /* not available */ }
+      await post("/record", { action: "start" }); told = true;   // last, so a failure above never leaves the computer recording
       recording = true; pcm = []; pos = acc = cnt = 0;
       $("go").classList.add("stop"); $("go-label").textContent = "Stop recording"; say("Recording...");
+      keepAwake();
     } catch (e) {
       if (stream) stream.getTracks().forEach((t) => t.stop());
+      try { ctx && ctx.close(); } catch (x) { /* ignore */ }
+      if (told) post("/record", { action: "stop" }, null, 6000).catch(() => {});
+      recording = false;
       fail(e.name === "NotAllowedError" ? "The microphone is blocked. Allow it for this page in your browser settings, then try again." : e.message);
       say("Ready.");
     }
@@ -62,8 +82,8 @@
     stream.getTracks().forEach((t) => t.stop());
     try { ctx.close(); } catch (e) { /* ignore */ }
     try { wake && wake.release(); } catch (e) { /* ignore */ }
-    send(true); await sendChain;
-    if (tellComputer) { try { await post("/record", { action: "stop" }); } catch (e) { fail(e.message); } }
+    send(true); await Promise.race([sendChain, new Promise((r) => setTimeout(r, 4000))]);   // a dead link must not hold the Stop button
+    if (tellComputer) { try { await post("/record", { action: "stop" }, null, 6000); } catch (e) { fail(e.message); } }
     $("go").classList.remove("stop"); $("go-label").textContent = "Start recording"; $("level").style.width = "0";
     say(tellComputer ? "Saved. The notes are being written on the computer." : "The computer stopped the recording.");
     $("go").disabled = false;

@@ -1,5 +1,17 @@
 [
   {
+    "v": "2.45.3",
+    "items": [
+      "Apple Silicon Macs: the quick speech engine was muting some of your normal talking (about 1 second in every 15 in a test with a recorded speech) before typing it up, so words went missing. It now mutes almost none of it.",
+      "When someone talks for a long stretch without a pause, the recording is now split at the quietest moment instead of through the middle of a word.",
+      "Phone as microphone: a stalled Wi-Fi link can no longer freeze the phone's Stop button or lose the lecture silently, the phone keeps its screen awake after you switch apps and come back, and a failed start no longer leaves the computer recording. The computer also warns you when the phone has gone quiet.",
+      "Your own typed notes keep going after the app reconnects (for example when the laptop wakes from sleep). A finished background job no longer wipes the last words you typed or restarts the audio you were replaying.",
+      "Fixed a freeze when opening a note from a search result after leaving a very long transcript half-loaded, and the home screen glow now switches off when a recording is started from the phone or the tray icon.",
+      "Improving a long recording with Reduce background noise on no longer needs gigabytes of memory.",
+      "Faster-whisper's turbo model is now recognised as downloaded (its folder name was wrong), and older NVIDIA cards use a lighter number format."
+    ]
+  },
+  {
     "v": "2.45.2",
     "items": [
       "Safety sweep. Another website can no longer send commands to the app while it's open, and the app's own files (notes, settings, the key to the app) are locked to your account.",

@@ -43,14 +43,20 @@ FRAME = 4000  # 0.25 s at 16 kHz
 
 def mute_noise(audio):
     """The fast engine has no silence filter, so noise between sentences gets decoded and Whisper makes things up (or loops) on it.
-    Set the stretches that are only background noise to silence. Length stays the same, so timestamps don't move.
-    Shortcut: 'noise' is anything under 1.4x the quiet-end level of this audio; upgrade to a real VAD if speech gets clipped."""
+    Set the stretches that are clearly only background noise to silence. Length stays the same, so timestamps don't move.
+    With no clear quiet stretch (one unbroken sentence, or nothing but noise) the audio is left alone: a wrong guess would erase speech.
+    Shortcut: this compares loudness, it is not a real speech detector; upgrade to one if loud noise between sentences gets through."""
     n = len(audio) // FRAME
     if n < 8:
         return audio
     rms = np.sqrt(np.mean(audio[:n * FRAME].reshape(n, FRAME) ** 2, axis=1))
-    voiced = rms > np.percentile(rms, 20) * 1.4
-    voiced = voiced | np.r_[voiced[1:], False] | np.r_[False, voiced[:-1]]  # keep a frame either side so word edges aren't clipped
+    floor, loud = np.percentile(rms, 10), np.percentile(rms, 90)  # the quiet end and the speaking end of this audio
+    if loud == 0 or loud < floor * 4:
+        return audio
+    loud_enough = rms > floor * 2.5
+    voiced = loud_enough.copy()
+    for k in (1, 2):  # keep half a second either side, so soft word ends and starts aren't clipped
+        voiced |= np.r_[loud_enough[k:], [False] * k] | np.r_[[False] * k, loud_enough[:-k]]
     out = audio.copy()
     out[:n * FRAME] *= np.repeat(voiced, FRAME)
     return out

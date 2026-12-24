@@ -91,10 +91,13 @@ function md(src) {
 }
 
 /* ---------- events from the app */
-let es;
+let es, opened = false;
 function connect() {
   es = new EventSource("/api/events");
-  es.onopen = () => { loadState().then(() => { loadSessions(); loadJobs(); loadDownloads(); route(true); }); };
+  es.onopen = () => {  // fires on every reconnect too (sleep and wake): catch up, but don't rebuild a note page, or the box you're typing in vanishes
+    const first = !opened; opened = true;
+    loadState().then(() => { loadSessions(); loadJobs(); loadDownloads(); if (first || !S.N) route(true); else reloadNote().then(paintAll); });
+  };
   es.onmessage = (e) => on(JSON.parse(e.data));
 }
 function on(m) {
@@ -103,7 +106,11 @@ function on(m) {
     case "status": S.status = m.text; paintLivebar(); break;
     case "level": { const l = $("#level"); if (l) l.style.width = Math.round(m.level * 100) + "%"; break; }
     case "recording":
-      if (m.state === "on") { S.recordingId = m.id; S.started = m.started; S.status = "Listening..."; loadSessions(); paintPill(); if (N && N.id === m.id) { N.data.live = true; paintAll(); } }
+      if (m.state === "on") {
+        S.recordingId = m.id; S.started = m.started; S.status = "Listening..."; loadSessions(); paintPill(); if (N && N.id === m.id) { N.data.live = true; paintAll(); }
+        rippleOn(false);  // the glow needs the graphics chip the speech model uses; this also covers a recording started from the phone or the tray
+        if (!N && (location.hash || "#/") === "#/" && !(document.activeElement && document.activeElement.matches("input, textarea, select"))) homeView();
+      }
       else if (m.state === "paused") { S.paused = true; S.pausedAt = m.elapsed; S.status = "Paused. Nothing is being recorded."; paintLivebar(); paintPill(); }
       else if (m.state === "resumed") { S.paused = false; S.started = m.started; S.status = "Listening..."; paintLivebar(); paintPill(); }
       else if (m.state === "stopping") { S.status = "Saving..."; paintLivebar(); }
@@ -211,7 +218,7 @@ function onJob(j) {
   }
 }
 const debouncedPaintTranscript = debounce(() => { if (!document.querySelector(".who-edit")) paintTranscript(); }, 600);
-const debouncedReload = debounce(() => reloadNote().then(() => { paintTranscript(); paintBar(); }), 1500);
+const debouncedReload = debounce(() => reloadNote().then(() => { paintTranscript(); paintTabs(); paintActions(); const dur = $("#dur"); if (dur && S.N) dur.textContent = fmtLen(S.N.data.meta.duration); }), 1500);
 
 /* ---------- loading */
 function applyDisplay(s) {
@@ -509,7 +516,13 @@ function paintSlides() {
   el.innerHTML = `<div class="slides">${sl.map((x, i) => `<figure class="slide"><a href="#/n/${encodeURIComponent(N.id)}@${x.t}" class="slide-t">${fmtTime(x.t)}</a>
     <img loading="lazy" src="/api/session/${encodeURIComponent(N.id)}/slide/${encodeURIComponent(x.file)}" alt="Slide at ${fmtTime(x.t)}"><figcaption>${esc(said(i)) || "<span class=\"hint\">Nothing was said during this slide.</span>"}</figcaption></figure>`).join("")}</div>`;
 }
-function paintBody() { const N = S.N; if (!N) return; $("#body").innerHTML = `<div id="tab-body" role="tabpanel"></div>`; if (N.tab === "transcript") paintTranscript(); else if (N.tab === "slides") paintSlides(); else paintNotes(); }
+function paintBody() {
+  const N = S.N; if (!N) return;
+  if (N.tab === "notes" && !N.streaming) {  // a job finishing must not wipe the words being typed
+    if (N.editing && $("#ed")) return;
+    if (N.data.live && !N.data.notes.trim() && $("#mine")) { paintNotes(); return; }
+  }
+  $("#body").innerHTML = `<div id="tab-body" role="tabpanel"></div>`; if (N.tab === "transcript") paintTranscript(); else if (N.tab === "slides") paintSlides(); else paintNotes(); }
 function paintLivebar() {
   const N = S.N, el = $("#livebar"); if (!el) return;
   if (!N || !N.data.live) { el.innerHTML = ""; return; }
@@ -733,15 +746,20 @@ function paintNotes() {
   if (N.tab !== "notes") return;
   if (N.editing) {
     el.innerHTML = `<label class="sr" for="ed">Edit notes</label><textarea class="notes-editor" id="ed">${esc(d.notes)}</textarea><p class="hint">Changes save automatically.</p>`;
-    const ed = $("#ed"); ed.focus(); ed.oninput = debounce(() => { d.notes = ed.value; api(`/api/session/${encodeURIComponent(N.id)}/notes`, { body: { text: ed.value } }).catch(fail); }, 700);
+    const ed = $("#ed"); ed.focus(); ed.oninput = debounce(() => { N.data.notes = ed.value; api(`/api/session/${encodeURIComponent(N.id)}/notes`, { body: { text: ed.value } }).catch(fail); }, 700);
     return;
   }
   const live = d.live_notes && d.live_notes.trim();
   if (d.notes.trim() || N.streaming) { el.innerHTML = `${N.streaming ? "" : pointsHtml(d)}<div class="notes ${N.streaming ? "caret" : ""}">${md(d.notes)}</div>`; bindPoints(el); return; }
   if (d.live) {
-    el.innerHTML = `<div class="field"><label for="mine">Your notes</label><textarea class="notes-editor" id="mine" style="min-height:40vh" placeholder="Type your own points as you go. Each line is stamped with the time. When you stop, they're merged into the finished notes, and tapping a point later replays that moment.">${esc(d.my_notes || "")}</textarea></div>${live ? `<div class="notes">${md(d.live_notes)}</div>` : ""}`;
+    if ($("#mine")) {  // already typing here: only refresh the AI notes underneath, never the box
+      const box = $("#live-notes"), html = live ? md(d.live_notes) : "";
+      if (box) box.innerHTML = html; else if (live) $("#mine").closest(".field").insertAdjacentHTML("afterend", `<div class="notes" id="live-notes">${html}</div>`);
+      return;
+    }
+    el.innerHTML = `<div class="field"><label for="mine">Your notes</label><textarea class="notes-editor" id="mine" style="min-height:40vh" placeholder="Type your own points as you go. Each line is stamped with the time. When you stop, they're merged into the finished notes, and tapping a point later replays that moment.">${esc(d.my_notes || "")}</textarea></div>${live ? `<div class="notes" id="live-notes">${md(d.live_notes)}</div>` : ""}`;
     const m = $("#mine"); m.addEventListener("keydown", stampTyping);
-    m.oninput = debounce(() => { d.my_notes = m.value; api(`/api/session/${encodeURIComponent(N.id)}/mynotes`, { body: { text: m.value } }).catch(fail); }, 600);
+    m.oninput = debounce(() => { N.data.my_notes = m.value; api(`/api/session/${encodeURIComponent(N.id)}/mynotes`, { body: { text: m.value } }).catch(fail); }, 600);
     return;
   }
   if (!d.segments.length) { el.innerHTML = `<div class="empty"><h3>Nothing was heard.</h3><p>Check that the right microphone or computer audio was on, then try again.</p></div>`; return; }
@@ -831,13 +849,14 @@ function renameWho(btn) {
 let fillJob = null;
 function fillLines(tr, d, from) {
   const step = () => {
-    if (!fillJob || fillJob.tr !== tr || !tr.isConnected) return;
+    if (!fillJob || fillJob.tr !== tr) return;
+    if (!tr.isConnected) { fillJob = null; return; }  // the transcript was left before it finished filling
     const to = Math.min(from + 400, d.segments.length);
     tr.insertAdjacentHTML("beforeend", d.segments.slice(from, to).map((g, k) => lineHtml(g, from + k, d)).join(""));
     from = to;
     if (from < d.segments.length) fillJob.timer = setTimeout(step, 0); else fillJob = null;
   };
-  fillJob = { tr, step: () => { while (fillJob && fillJob.tr === tr && from < d.segments.length) { clearTimeout(fillJob.timer); step(); } } };
+  fillJob = { tr, step: () => { while (fillJob && fillJob.tr === tr) { clearTimeout(fillJob.timer); step(); } } };  // each step fills more, or clears the job
   fillJob.timer = setTimeout(step, 0);
 }
 const finishLines = () => { if (fillJob) fillJob.step(); };  // before anything looks for a line by number
@@ -896,6 +915,7 @@ function paintInterim() {
 function paintPlayer() {
   const N = S.N, el = $("#player"); if (!el) return;
   if (!N.data.has_audio) { el.innerHTML = ""; return; }
+  const cur = $("#aud"); if (cur && cur.getAttribute("src") === `/api/session/${encodeURIComponent(N.id)}/audio`) return;  // already there: rebuilding it would stop the replay
   if (S.rate == null) { S.rate = 1; try { const r = +localStorage.getItem("lt-rate"); if ([1, 1.5, 2].includes(r)) S.rate = r; } catch (e) { /* private window: start at normal speed */ } }
   el.innerHTML = `<div class="player"><div class="player-row"><button class="btn" id="back" type="button" aria-label="Back 10 seconds" title="Back 10 seconds">&#8634; 10s</button>
     <audio id="aud" controls preload="metadata" src="/api/session/${encodeURIComponent(N.id)}/audio"></audio>

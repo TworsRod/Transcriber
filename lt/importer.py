@@ -63,12 +63,13 @@ def repolish(session, model_name, language, glossary, progress, fix=lambda t: t,
     progress("Reading the audio...")
     samples = decode_audio(str(session.audio_path), sampling_rate=SAMPLE_RATE)
     duration = len(samples) / SAMPLE_RATE
-    if reduce_noise:
-        samples = audio.denoise(samples)
     model = load_model(model_name, progress)
     new = []
     for start, end in _windows(samples):  # in pieces, because the fast Mac engine only hands back words when a whole piece is done
-        segments, _ = model.transcribe(samples[int(start * SAMPLE_RATE):int(end * SAMPLE_RATE)], language=language, vad_filter=True, beam_size=5,
+        piece = samples[int(start * SAMPLE_RATE):int(end * SAMPLE_RATE)]
+        if reduce_noise:  # one piece at a time: the whole lecture at once needs several gigabytes of memory
+            piece = audio.denoise(piece)
+        segments, _ = model.transcribe(piece, language=language, vad_filter=True, beam_size=5,
                                        initial_prompt=glossary.strip() or None, condition_on_previous_text=False)
         for seg in segments:
             text = clean_text(fix(seg.text.strip()))

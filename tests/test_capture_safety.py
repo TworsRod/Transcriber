@@ -2,6 +2,7 @@
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import numpy as np
@@ -145,3 +146,35 @@ def test_a_full_disk_while_recording_is_reported_once_and_the_typing_carries_on(
     assert len([m for m in problems if "can't be saved" in m]) == 1
     s2 = store.Session.load(s.folder)
     assert any(g["t0"] > 5 for g in s2.segments), s2.segments    # lines were still typed after the disk filled up
+
+
+class _PhoneRec:
+    """What a phone looks like to the engine: it keeps time with silence when nothing arrives, and says when sound last came."""
+    def __init__(self):
+        self.last_audio, self.sending = 0.0, True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def record(self, numframes):
+        time.sleep(0.005)
+        if self.sending:
+            self.last_audio = time.time()
+        return np.zeros((numframes, 1), dtype=np.float32)
+
+
+def test_a_phone_that_stops_sending_is_flagged_even_though_silence_keeps_arriving(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine.Engine, "STALL_AFTER", 0.5)
+    monkeypatch.setattr(engine.Engine, "WATCH_EVERY", 0.1)
+    rec = _PhoneRec()
+    e, s, status, problems = _run(tmp_path, monkeypatch, {"Phone": types.SimpleNamespace(recorder=lambda **kw: rec)})
+    time.sleep(0.8)
+    assert not problems                                    # while it is sending, all is quiet
+    rec.sending = False                                    # the phone locked its screen
+    assert _wait(lambda: any("No sound is coming from 'Phone'" in m for m in problems), 5), (status, problems)
+    rec.sending = True
+    assert _wait(lambda: any("is back" in m for m in status), 5), status
+    e.stop()
