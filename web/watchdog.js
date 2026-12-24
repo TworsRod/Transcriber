@@ -47,10 +47,10 @@
     box.appendChild(msg);
     var main = document.getElementById("main") || document.body;
     main.insertBefore(box, main.firstChild);
-    get("/api/state").then(function (s) {
-      if (s.version !== s.running_version) button("Restart now", "btn-primary", restart);  // updated, but not restarted yet
+    get("/api/state").catch(function () { return null; }).then(function (s) {  // the bad update may be in the app behind the window
+      if (s && s.version !== s.running_version) button("Restart now", "btn-primary", restart);  // updated, but not restarted yet
       return get("/api/update/rollback").then(function (r) {
-        if (r.version) button("Go back to version " + r.version, s.version === s.running_version ? "btn-primary" : "", function () {
+        if (r.version) button("Go back to version " + r.version, !s || s.version === s.running_version ? "btn-primary" : "", function () {
           msg.textContent = "Going back to version " + r.version + "...";
           get("/api/update/rollback", true).then(restart).catch(stuck);
         });

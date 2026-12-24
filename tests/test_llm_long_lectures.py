@@ -196,3 +196,12 @@ def test_flashcards_from_a_long_lecture_without_notes_cover_all_of_it(monkeypatc
     got = study.make("cards", text, "m")
     zones = {int(re.search(r"zone (\d+)", c["q"]).group(1)) for c in got}
     assert len(got) == 40 and max(zones) >= 12 and min(zones) == 0, sorted(zones)   # it used to stop after the first third
+
+
+def test_the_same_bullet_under_another_sub_heading_or_label_is_kept(monkeypatch):
+    first = ("## Key points\n### Finance lease\n- Recognise an asset.\n- Recognise an asset.\n### Operating lease\n- Recognise an asset.\n"
+             "**Lessor**\n- Recognise an asset.\nYear 1:\n- Interest 3,000\nYear 2:\n- Interest 3,000")
+    second = "## Key points\n### Finance lease\n- recognise an asset\n- A new point.\n### Lessee\n- Recognise an asset."
+    out = _parts(monkeypatch, first, second)
+    assert out.count("Recognise an asset.") == 5 and "recognise an asset\n" not in out + "\n"  # only the repeat of part 1 goes
+    assert out.count("- Interest 3,000") == 2 and "- A new point." in out

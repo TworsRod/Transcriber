@@ -94,3 +94,12 @@ def test_text_import_and_trash(tmp_path):
     finally:
         builtins.__import__ = real
     assert T.delete_forever(keep) and not keep.exists()
+
+
+def test_a_damaged_slide_text_file_is_skipped_not_fatal(tmp_path):
+    (tmp_path / "a.txt").write_text(SAMPLE)
+    (tmp_path / "b.txt").write_text(SAMPLE)
+    p = projects.Project("ACC 201", tmp_path / "proj")
+    p.add_file(tmp_path / "a.txt"); p.add_file(tmp_path / "b.txt")
+    (p.files_dir / "a.txt.json").write_text('[{"loc": "page 1", "te', encoding="utf-8")  # cut off mid-write
+    assert [pg["file"] for pg in p.pages()] == ["b.txt"]

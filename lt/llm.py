@@ -236,7 +236,7 @@ def flagged_block(lines):
 _HEADING = re.compile(r"^\s*(?:(#{1,6})\s+(.+?)|(\*\*|__)((?:(?!\3).)+)\3\s*:?)\s*$")  # "## Title", or a line that is only bold
 _BULLET = re.compile(r"^\s*[-*•]\s+")
 _JOURNAL = re.compile(r"^\s*[-*•]\s+[*_]*(dr|cr|debit|credit)\b", re.I)  # the same entry line can rightly come up twice
-_NEW_ITEM = re.compile(r"^\s*(?:[-*•]\s|\d+[.)]\s|\||#|\*\*[^*]+\*\*\s*:?\s*$)")  # doesn't carry on from the bullet above
+_NEW_ITEM = re.compile(r"^\s*(?:[-*•]\s|\d+[.)]\s|\||#|\*\*[^*]+\*\*\s*:?\s*$|\S.*:\s*$)")  # doesn't carry on from the bullet above
 _SLIDE = re.compile(r"(?:^|[(\[\-–—:,|])\s*(?:slide|page)s?\s*#?\s*(\d+)", re.I)  # "(slide 3)", "Slide 3: ...", not "see slide 3"
 _CHATTER = re.compile(r"^\s*(?:sure|certainly|okay|here|below)\b.*:\s*$", re.I)  # "Here are the notes:"
 _WRAPPING = re.compile(r"\s*(?:([-*_])\1{2,}|```\w*)\s*$")  # a divider or code fence the model put around a part
@@ -265,7 +265,8 @@ def _plain(line):
 
 
 def _add(section, lines):
-    """Put one part's lines under a heading, leaving out repeated bullets. Tables and numbered lines are never left out."""
+    """Put one part's lines under a heading. A bullet is left out only if an EARLIER part wrote it under the same sub-heading
+    and label: "Finance lease" and "Operating lease" can rightly say the same thing. Tables and numbered lines always stay."""
     items = []  # a line with whatever hangs under it, so a bullet stays or goes together with its sub-points
     for line in lines:
         head = items[-1][0] if items else "#"  # nothing hangs under a heading, or under nothing
@@ -274,25 +275,29 @@ def _add(section, lines):
             items[-1].append(line)
         else:
             items.append([line])
-    new, subs = [], []
+    new, subs, path, label, written = [], [], [], "", set()
     for item in items:
         m = _HEADING.match(item[0])
         if m and m.group(1):  # a sub-heading: written only if something is left under it
             subs = [s for s in subs if s[0] < len(m.group(1))] + [(len(m.group(1)), item[0].strip())]
+            path, label = [p for p in path if p[0] < len(m.group(1))] + [(len(m.group(1)), _key(item[0]))], ""
             continue
         if len(item) == 1 and _plain(item[0]) in _NOTHING:
             continue
-        if _BULLET.match(item[0]) and not _JOURNAL.match(item[0]):
-            same = tuple(map(_plain, item))
+        if not _BULLET.match(item[0]):
+            label = _plain(item[0]) or label
+        elif not _JOURNAL.match(item[0]):
+            same = (*(k for _, k in path), label, *map(_plain, item))
             if same in section["seen"]:
                 continue
-            section["seen"].add(same)
+            written.add(same)
         if subs and "".join(item).strip():
             # a topic that runs over from one part into the next keeps its one sub-heading
             before = re.findall(r"(?m)^\s*#+ .*", section["body"] + "\n" + "\n".join(new))
             new += [s for _, s in subs if not before or _key(s) != _key(before[-1])]
             subs = []
         new += item
+    section["seen"] |= written
     text = "\n".join(new).strip("\n")
     if text.strip():
         one_list = _BULLET.match(section["body"].rsplit("\n", 1)[-1]) and _BULLET.match(text)

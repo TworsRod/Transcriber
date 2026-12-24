@@ -205,8 +205,10 @@ class Project:
         for name in self.files():
             j = self.files_dir / f"{name}.json"
             if j.exists():
-                for p in json.loads(j.read_text(encoding="utf-8")):
-                    out.append({"file": name, **p})
+                try:
+                    out += [{"file": name, **p} for p in json.loads(j.read_text(encoding="utf-8"))]
+                except (OSError, ValueError, TypeError):
+                    pass  # a damaged copy of one file's text: skip it (adding the file again rewrites it), keep the rest
         return out
 
     # terms
