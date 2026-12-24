@@ -99,6 +99,11 @@ def _speech_spans(x):
         return None
 
 
+def load_detector():
+    """Load the voice detector before a recording starts: loading it at the first cut would stall that capture thread."""
+    _speech_spans(np.zeros(SAMPLE_RATE, dtype=np.float32))
+
+
 class Segmenter:
     """Cuts the live audio into chunks at real pauses in the talking, listened for with a voice detector, so a fan or a busy
     room doesn't count as talking and a quiet speaker doesn't count as silence. Without the detector it goes by loudness:

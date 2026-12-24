@@ -199,3 +199,11 @@ def test_a_phone_that_stops_sending_is_flagged_even_though_silence_keeps_arrivin
     rec.sending = True
     assert _wait(lambda: any("is back" in m for m in status), 5), status
     e.stop()
+
+
+def test_the_voice_detector_is_loaded_before_the_sources_start(tmp_path, monkeypatch):
+    first = []
+    monkeypatch.setattr(audio, "_speech_spans", lambda x: first.append(threading.current_thread()) or [])
+    e, s, status, problems = _run(tmp_path, monkeypatch, {"Mic": _Dev()})
+    e.stop()
+    assert first[0] is threading.current_thread()   # not inside a capture thread, in the middle of a lecture

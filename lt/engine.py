@@ -308,6 +308,7 @@ class Engine:
         self.session.meta["multi_source"] = len(sources) > 1
         self.session.meta["language"] = language
         self.session.save()
+        audio.load_detector()
         slow = [d for d in sources.values() if hasattr(d, "prepare")]  # the Mac sound tap: opened now, so the sources start level
         for dev in slow:
             dev.prepare()
