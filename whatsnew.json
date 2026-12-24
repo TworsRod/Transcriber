@@ -1,5 +1,16 @@
 [
   {
+    "v": "2.45.2",
+    "items": [
+      "Safety sweep. Another website can no longer send commands to the app while it's open, and the app's own files (notes, settings, the key to the app) are locked to your account.",
+      "If your microphone or the computer's sound drops out or freezes mid-lecture, the app now tries to reconnect by itself, keeps the timing right, and tells you plainly instead of quietly recording nothing. A full disk during a recording is flagged too, and Stop still saves what it has.",
+      "Updates are all-or-nothing: the app makes a safety copy first, puts your old version back by itself if anything goes wrong, and refuses to install an older version over a newer one.",
+      "If the AI helper (Ollama) fails or stops halfway, your notes are never replaced by an empty or half-written version, and the message says what to do.",
+      "Notes and settings are saved in a way that can't leave a half-written file behind, and a note can't be changed underneath you while a background job (improve, speakers, translate) is still working on it.",
+      "The shareable log hides more private things: folder names, school or cloud-drive names, network computer names and any sentence from your lectures."
+    ]
+  },
+  {
     "v": "2.45.1",
     "items": [
       "Animated background on the home screen only: a slow green glow behind Start recording. It stops on every other screen and while recording, and you can turn it off in Settings > Display."

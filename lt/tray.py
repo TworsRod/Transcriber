@@ -37,6 +37,8 @@ def do(state, action, open_window):
         except Exception as e:
             return str(e)
     elif action == "quit":
+        if state.recording:
+            return "Stop the recording first, then quit."  # quitting now would cut the last seconds off
         state.quit_event.set()
     return ""
 

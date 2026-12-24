@@ -19,6 +19,13 @@ their them then there these they this those through to too under until up very w
 with would you your yours chapter figure table slide page example note see per using use used one two three may must shall""".split())
 
 
+def _is_mishearing(wrong):
+    """Could this be the speech engine mishearing a term? Numbers and everyday words ('15', 'there') fixed on one line are
+    just that line's correction: repeating them everywhere would quietly rewrite later notes."""
+    words = wrong.lower().split()
+    return bool(words) and not any(re.search(r"\d", w) for w in words) and not all(w in STOP for w in words)
+
+
 def slug(name):
     return re.sub(r"[^A-Za-z0-9]+", "-", (name or "").strip()).strip("-") or "General"
 
@@ -188,6 +195,8 @@ class Project:
         return len(pages), new
 
     def remove_file(self, name):
+        if not name or name in (".", "..") or name != Path(name).name or "\\" in name:
+            return  # a bare file name only: a path here would delete things outside the module's folder
         for p in (self.files_dir / name, self.files_dir / f"{name}.json"):
             p.unlink(missing_ok=True)
 
@@ -235,7 +244,9 @@ class Project:
         found = {}
         for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [w.lower() for w in a], [w.lower() for w in b]).get_opcodes():
             if op == "replace" and 0 < i2 - i1 <= 3 and 0 < j2 - j1 <= 3:
-                found[" ".join(a[i1:i2]).lower()] = " ".join(b[j1:j2])
+                wrong = " ".join(a[i1:i2]).lower()
+                if _is_mishearing(wrong):
+                    found[wrong] = " ".join(b[j1:j2])
         if found:
             self._ensure()
             mine = self.corrections
@@ -254,6 +265,8 @@ class Project:
     def fix(self, text):
         """Apply remembered corrections to fresh transcript text."""
         for wrong, right in self.corrections.items():
+            if not _is_mishearing(wrong):  # rules learned by older versions: a number or everyday word must never be swapped everywhere
+                continue
             text = re.sub(r"(?<![\w])" + re.escape(wrong) + r"(?![\w])", right, text, flags=re.I)
         return text
 

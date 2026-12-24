@@ -26,6 +26,7 @@ from .state import changelog, whats_new, CSP, MAX_JSON, WEB_DIR, ApiError, AppSt
 class Handler(BaseHTTPRequestHandler):
     server_version = "LiveTranscriber"
     protocol_version = "HTTP/1.1"
+    timeout = 60  # a connection that goes quiet is dropped, instead of holding a thread for ever
     app: AppState = None  # set by make_server
 
     def log_message(self, *a):
@@ -37,25 +38,35 @@ class Handler(BaseHTTPRequestHandler):
         return host in ("127.0.0.1", "localhost")  # blocks DNS-rebinding tricks from other websites
 
     def _origin_ok(self):
-        o = self.headers.get("Origin")  # a page on another website can't make this app act for you
-        return not o or (urlparse(o).hostname or "") in ("127.0.0.1", "localhost")
+        """A page on another website can't make this app act for you, and neither can a page on another port of this
+        computer: cookies are shared between ports, so the whole address (not just the name) has to match."""
+        o = self.headers.get("Origin")
+        if o and urlparse(o).netloc.lower() != (self.headers.get("Host") or "").lower():
+            return False
+        return self.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
+
+    def _is_token(self, value):
+        return secrets.compare_digest(value.encode(), self.app.token.encode())  # bytes: odd characters can't crash the check
 
     def _cookie_ok(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
-            if k == "lt" and secrets.compare_digest(v, self.app.token):
+            if k == "lt" and self._is_token(v):
                 return True
         return False
 
-    def _send(self, status, body=b"", ctype="application/json", headers=None):
-        self.send_response(status)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
+    def _safety_headers(self):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy", CSP)
+
+    def _send(self, status, body=b"", ctype="application/json", headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self._safety_headers()
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -78,26 +89,38 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if n else b"{}"
         self._read += n
         try:
-            return json.loads(raw or b"{}")
-        except ValueError:
+            body = json.loads(raw or b"{}")
+            json.dumps(body, ensure_ascii=False).encode("utf-8")  # a lone surrogate (half an emoji) can't be saved or sent back
+        except (ValueError, RecursionError):  # UnicodeEncodeError is a ValueError
             raise ApiError("That didn't go through. Try again.")
+        if not isinstance(body, dict):  # every handler reads named values from it
+            raise ApiError("That didn't go through. Try again.")
+        return body
 
     def _save_upload(self, name):
         """Stream an uploaded file to a temp file (big recordings never sit in memory)."""
         n = self._clen()
         tmpdir = config.DATA_DIR / ".tmp"
         tmpdir.mkdir(parents=True, exist_ok=True)
+        if n > shutil.disk_usage(tmpdir).free - (500 << 20):  # keep some room: a full disk breaks saving notes too
+            raise ApiError("There isn't enough free space on this computer for that file.", 413)
         safe = re.sub(r"[^\w.\- ]+", "_", Path(name).name) or "upload"
         dest = tmpdir / f"{secrets.token_hex(3)}_{safe}"
         left = n
-        with open(dest, "wb") as f:
-            while left > 0:
-                chunk = self.rfile.read(min(1 << 20, left))
-                if not chunk:
-                    break
-                f.write(chunk)
-                left -= len(chunk)
-                self._read += len(chunk)
+        try:
+            with open(dest, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+                    self._read += len(chunk)
+            if left > 0:  # the sender went away part way: a half file must not become a note
+                raise ApiError("The upload stopped before it finished. Try again.")
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
         return dest, safe
 
     def do_HEAD(self):
@@ -114,7 +137,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _drain(self):
         """Read any request body the handler didn't use, so it can't spill into the next request."""
-        left = self._clen() - self._read
+        try:
+            left = self._clen() - self._read
+        except ApiError:
+            self.close_connection = True
+            return
+        if left > (4 << 30):  # nobody sends this; just hang up instead of reading it
+            self.close_connection = True
+            return
         while left > 0:
             chunk = self.rfile.read(min(1 << 20, left))
             if not chunk:
@@ -139,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             path = url.path
             # first visit carries the one-time token: remember it in a cookie, then drop it from the address
-            if path == "/" and q.get("t") and secrets.compare_digest(q["t"], self.app.token):
+            if path == "/" and q.get("t") and self._is_token(q["t"]):
                 return self._send(302, b"", "text/plain", {
                     "Location": "/", "Set-Cookie": f"lt={self.app.token}; Path=/; HttpOnly; SameSite=Strict"})
             if path == "/api/ping":
@@ -153,6 +183,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": str(e), "needs": e.needs}, e.status)
         except extras.Needed as e:
             self._json({"error": str(e), "needs": e.feature}, 409)
+        except llm.OllamaError as e:  # Ask, recap and deadlines call the AI straight from the page
+            self._json({"error": str(e)}, 503)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:
@@ -164,8 +196,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _static(self, path):
         rel = "index.html" if path in ("/", "") else unquote(path).lstrip("/")
-        f = (WEB_DIR / rel).resolve()
-        if WEB_DIR.resolve() not in f.parents or not f.is_file():
+        try:
+            f = (WEB_DIR / rel).resolve()
+            found = WEB_DIR.resolve() in f.parents and f.is_file()
+        except (OSError, ValueError):  # a name with a NUL in it, or one that is far too long
+            found = False
+        if not found:
             return self._send(404, b"Not found", "text/plain")
         ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
@@ -191,21 +227,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"hits": self._search(text) if len(text) >= 2 else []})
         if parts == ["settings"] and m == "POST":
             body = self._body_json()
-            allowed = set(config.DEFAULT_SETTINGS) | {"auto_notes"}
-            a.settings.update({k: v for k, v in body.items() if k in allowed})
+            new = {k: v for k, v in body.items() if k in config.DEFAULT_SETTINGS}
+            if not all(config.valid_setting(k, v) for k, v in new.items()):  # a wrong type here would break every later start
+                raise ApiError("That setting isn't valid.")
+            a.settings.update(new)
             if "fast_mac" in body:
                 from . import engine
                 engine.reset_model()  # the next recording loads the engine that was just chosen
-            a.save_settings()
+            if not a.save_settings():
+                raise ApiError("Your change is on for now, but couldn't be saved. Check there is free space on this computer.", 507)
             return self._json({"settings": a.settings})
         if parts == ["settings", "save"] and m == "POST":
-            a.save_settings()
+            if not a.save_settings():
+                raise ApiError("Couldn't save the settings. Check there is free space on this computer.", 507)
             return self._json({"saved": True, "machine": config.machine_id()})
         if parts == ["settings", "export"] and m == "GET":
             return self._json({"live_transcriber_settings": 1, **config.export_settings(a.settings)})
         if parts == ["settings", "import"] and m == "POST":
             n = config.import_settings(a.settings, self._body_json())
-            a.save_settings()
+            if not a.save_settings():
+                raise ApiError("The settings were applied but couldn't be saved. Check there is free space on this computer.", 507)
             return self._json({"applied": n, "settings": a.settings})
         if parts == ["prompts"] and m == "GET":
             return self._json({"recipes": prompts.recipes(), "templates": prompts.template_cards(llm.TEMPLATES)})
@@ -292,6 +333,8 @@ class Handler(BaseHTTPRequestHandler):
             if a.recording:
                 raise ApiError("Stop recording first, then update.")
             from . import updater
+            if any(j["kind"] == "update" and not j["done"] for j in list(a.jobs.values())):
+                raise ApiError("An update is already running.")  # a double click must not start a second one
             job = a.start_job("update", "", lambda progress: "updated" if updater.apply_update(progress=progress)
                               else "same")
             return self._json(job)
@@ -446,7 +489,9 @@ class Handler(BaseHTTPRequestHandler):
             if a.recording:
                 raise ApiError("Stop recording first.")
             days = self._body_json().get("days")
-            return self._json({"freed": maintenance.delete_audio(older_than_days=int(days) if days is not None else 0)})
+            if not isinstance(days, int) or isinstance(days, bool) or days < 1:  # no number must never mean "everything"
+                raise ApiError("Choose how many days.")
+            return self._json({"freed": maintenance.delete_audio(older_than_days=days)})
         if parts == ["wipe"] and m == "POST":
             if a.recording:
                 raise ApiError("Stop recording first.")
@@ -488,7 +533,7 @@ class Handler(BaseHTTPRequestHandler):
             "auto_model": eng.auto_model(), "fast_mac_here": macfast.apple_silicon(), "models": eng.WHISPER_MODELS, "model_labels": eng.MODEL_LABELS,
             "languages": list(eng.LANGUAGES), "translate_languages": llm.LANGUAGES,
             "recording": a.rec.folder.name if a.rec else None, "starting": a.starting,
-            "started": a.rec_started if a.rec else None, "paused": a.paused, "elapsed": a.rec_elapsed() if a.rec else 0,
+            "started": a.rec_started if a.rec and not a.starting else None, "paused": a.paused, "elapsed": a.rec_elapsed() if a.rec else 0,
             "update": a.update_info, "modules": self._module_names(),
             "data_dir": str(config.DATA_DIR),
             "where": [[label, str(p)] for label, p in config.where_is_everything()],
@@ -530,6 +575,10 @@ class Handler(BaseHTTPRequestHandler):
         from . import diarize
         s = a.session(sid)
         live = a.rec is s
+        if m == "POST" and rest in (["meta"], ["segment"], ["rename-speaker"], ["factcheck"]):
+            if any(a.busy_with(sid, kind) for kind in ("import", "polish", "speakers", "separate")):
+                # the job saves its own copy of the note when it ends, which would quietly undo what is typed now
+                raise ApiError("This note is being updated in the background. Try again when it has finished.", 409)
         if not rest and m == "GET":
             tr = sorted(p.name[len("translation_"):-3] for p in s.folder.glob("translation_*.md"))
             names = s.meta.get("translations", {})
@@ -747,6 +796,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "audio/wav")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
+        self._safety_headers()  # the recording must not be kept in the browser's cache
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
@@ -773,6 +823,8 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "text":
             try:
                 paras = projects.text_paragraphs(src)
+            except extras.Needed:
+                raise  # the page offers the add-on download
             except Exception as e:
                 raise ApiError(str(e))
             finally:
@@ -801,7 +853,7 @@ class Handler(BaseHTTPRequestHandler):
             if n and s.get("auto_notes", True) and not progress.cancelled():
                 a.make_notes(sess.folder.name, quiet=True)
             return n
-        job = a.start_job("import", sess.folder.name, fn)
+        job = a.start_job("import", sess.folder.name, fn, cleanup=lambda: src.unlink(missing_ok=True))  # also when it's cancelled while queued
         a.hub.publish("sessions")
         return self._json({"id": sess.folder.name, "job": job["id"]})
 

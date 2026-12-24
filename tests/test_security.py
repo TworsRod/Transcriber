@@ -84,6 +84,7 @@ def test_update_zip_cannot_write_outside_the_app_folder(tmp_path, monkeypatch):
     z = tmp_path / "u.zip"
     with zipfile.ZipFile(z, "w") as zf:
         zf.writestr("Transcriber-main/app.py", "new")
+        zf.writestr("Transcriber-main/VERSION", "1.0.1")
         zf.writestr("Transcriber-main/../../evil.txt", "bad")
     monkeypatch.setattr(updater, "_urlopen", lambda url, timeout=20: open(z, "rb"))
     monkeypatch.setattr(updater.config, "app_version", lambda: "1.0.0")

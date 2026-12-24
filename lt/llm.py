@@ -1,4 +1,5 @@
 """Everything that talks to the local Ollama AI model. Free, offline."""
+import http.client
 import json
 import re
 import urllib.error
@@ -105,31 +106,69 @@ def check_model(model):
         raise OllamaError(f"The AI model '{model}' isn't downloaded yet. In Terminal/Command Prompt run:  ollama pull {model}")
 
 
+_send_think = True  # shortcut: very old Ollama builds refuse the "think" switch; one refusal turns it off for good
+
+
+def _http_reason(e):
+    """What Ollama itself said about a refused request (e.g. 'model requires more system memory'), in its own words."""
+    try:
+        reason = json.loads(e.read().decode("utf-8", "replace")).get("error")
+    except Exception:
+        reason = None
+    return str(reason or f"Ollama answered with error {e.code}.")
+
+
 def generate(model, prompt, timeout=1800, on_token=None, max_tokens=None, should_cancel=None):
-    """Ask the local AI. Streams, so words can show up as they're written."""
+    """Ask the local AI. Streams, so words can show up as they're written.
+    Anything that isn't a finished answer (Ollama stopped, ran out of memory, the connection dropped) raises OllamaError,
+    so half an answer is never saved as if it were the real one."""
+    global _send_think
     opts = {"temperature": 0.1, "num_ctx": 8192}
     if max_tokens:
         opts["num_predict"] = max_tokens
-    # keep_alive: the model stays loaded between requests, so the next one starts at once
-    body = json.dumps({"model": model, "prompt": prompt, "stream": True,
-                       "keep_alive": "2m" if power.low_memory() else "30m", "options": opts}).encode()
-    req = urllib.request.Request(f"{config.OLLAMA_URL}/api/generate", body, {"Content-Type": "application/json"})
-    out = []
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            for line in r:
-                if should_cancel and should_cancel():
-                    break
-                if not line.strip():
-                    continue
-                piece = json.loads(line).get("response", "")
-                if piece:
-                    out.append(piece)
-                    if on_token:
-                        on_token(piece)
-    except urllib.error.URLError as e:
-        raise OllamaError(f"Couldn't reach Ollama: {e}") from e
-    return "".join(out).strip()
+    for _ in range(2):
+        # keep_alive: the model stays loaded between requests, so the next one starts at once
+        # think off: a "thinking" model would otherwise spend the whole budget thinking and answer with nothing
+        payload = {"model": model, "prompt": prompt, "stream": True,
+                   "keep_alive": "2m" if power.low_memory() else "30m", "options": opts}
+        if _send_think:
+            payload["think"] = False
+        req = urllib.request.Request(f"{config.OLLAMA_URL}/api/generate", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+        out, finished, cancelled = [], False, False
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                for line in r:
+                    if should_cancel and should_cancel():
+                        cancelled = True
+                        break
+                    if not line.strip():
+                        continue
+                    j = json.loads(line)
+                    if j.get("error"):
+                        raise OllamaError(str(j["error"]))
+                    piece = j.get("response", "")
+                    if piece:
+                        out.append(piece)
+                        if on_token:
+                            on_token(piece)
+                    if j.get("done"):
+                        finished = True
+        except urllib.error.HTTPError as e:
+            reason = _http_reason(e)
+            if _send_think and e.code == 400 and "think" in reason.lower():
+                _send_think = False
+                continue
+            raise OllamaError(reason) from e
+        except urllib.error.URLError as e:
+            raise OllamaError("Ollama isn't running. Open the Ollama app, then try again.") from e
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            raise OllamaError("Ollama stopped answering. Open the Ollama app and try again.") from e
+        if not finished and not cancelled:
+            raise OllamaError("Ollama stopped before it finished. Try again.")
+        text = "".join(out).strip()
+        if not text and not cancelled:
+            raise OllamaError("The AI came back with nothing. Try again.")
+        return text
 
 
 def split_words(text, size=2500):
@@ -346,8 +385,12 @@ def pull(model, progress=lambda m: None):
                     else:
                         progress(f"{model}: {j.get('status', '')}")
                         d.update(note=str(j.get("status", ""))[:60])
+        except urllib.error.HTTPError as e:
+            raise OllamaError(_http_reason(e)) from e
         except urllib.error.URLError as e:
             raise OllamaError("Ollama isn't running. Open the Ollama app, then try again.") from e
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            raise OllamaError("Ollama stopped answering. Open the Ollama app and try again.") from e
 
 
 CHAPTERS_PROMPT = """Below is a {kind} transcript with a time stamp at the start of each block.

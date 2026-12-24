@@ -249,6 +249,9 @@ def benchmark(model, seconds=8):
 
 class Engine:
     PARTIAL_EVERY = 1.0   # seconds between live-typing updates
+    STALL_AFTER = 10.0    # a source that sends nothing for this long has stopped (a block normally takes 0.125 s)
+    WATCH_EVERY = 2.0     # how often that is checked
+    STOP_WAIT = 15.0      # Stop waits this long for the sources to finish; one that stopped answering is given up on
     SLOW_PARTIAL = 5.0    # if a live-typing update takes longer than this (3 times in a row), switch it off
 
     def __init__(self, session, on_segment, on_status, on_partial=None, on_level=None):
@@ -261,6 +264,12 @@ class Engine:
         self._last_level = 0.0
         self.warned_silent = False
         self.warned_src = set()
+        self.on_problem = None        # (text): something the student must not miss (a toast), as well as the status line
+        self.last_block = {}          # label -> when sound last arrived from that source
+        self.stalled, self.disk_full = set(), set()
+        self.lost = {}                # label -> seconds to wait before the next try, while that source is down
+        self.abandon = threading.Event()  # Stop gave up waiting for a source that stopped answering
+        self.capture = {}             # label -> the thread recording that source
         self.t_start = 0.0
         self.on_partial = on_partial  # (label, text): the words heard so far, before the sentence is final
         self.partials = False
@@ -288,6 +297,7 @@ class Engine:
     def start(self, sources, model_name, language, translate, glossary="", partials=True):
         """sources: {label: soundcard device}"""
         self.stop_flag.clear()
+        self.abandon.clear()
         self.model = load_model(model_name, self.on_status)
         if self.stop_flag.is_set():  # Stop was pressed while the model was loading
             return
@@ -309,12 +319,16 @@ class Engine:
         t = threading.Thread(target=self._transcribe_loop, daemon=True)
         t.start()
         self.threads = [t]
-        for label, dev in sources.items():
-            self.parts[label] = self.session.folder / f"audio_{label}.wav"
+        self.t_start = time.time()
+        for n, (label, dev) in enumerate(sources.items(), 1):
+            # a device name can hold characters a file name can't (a slash, a colon): the name only picks the label, never the file
+            self.parts[label] = self.session.folder / f"audio_{n}_{re.sub(r'[^A-Za-z0-9._-]+', '_', label)[:40]}.wav"
+            self.last_block[label] = time.time()
             c = threading.Thread(target=self._capture_loop, args=(label, dev), daemon=True)
             c.start()
             self.threads.append(c)
-        self.t_start = time.time()
+            self.capture[label] = c
+        threading.Thread(target=self._watch_sources, daemon=True).start()
         self.on_status("Listening...")
 
     def _get_translator(self, main_name):
@@ -377,98 +391,180 @@ class Engine:
         self.stop_flag.set()
         if self._paused_at is not None:
             self.resume()
-        for t in self.threads:
-            t.join(timeout=15)
+        deadline = time.time() + self.STOP_WAIT
+        for label, t in list(self.capture.items()):  # the sources first: a stuck one must not hold up the save for ever
+            t.join(timeout=1.0 if label in self.stalled else max(0.1, deadline - time.time()))
+        self.abandon.set()
+        self.threads[0].join(timeout=15) if self.threads else None
         audio.mix_wavs(list(self.parts.values()), self.session.audio_path)
         self.session.meta["recording"] = False
         self.session.meta["duration"] = max(self.session.meta.get("duration", 0),
                                             audio.wav_duration(self.session.audio_path) if self.session.has_audio else 0)
         self.session.save()
 
+    def _alert(self, text):
+        """A problem the student must not miss: the status line, and a pop-up if the app wired one up."""
+        self.on_status(text)
+        if self.on_problem:
+            self.on_problem(text)
+
+    def _watch_sources(self):
+        """A source that goes quiet for good (unplugged, switched off, the computer woke from sleep) can leave its capture
+        thread waiting for ever, with the timer still running. Say so, instead of looking like a recording that is going fine."""
+        while not self.stop_flag.wait(self.WATCH_EVERY):
+            if self.paused.is_set():
+                continue
+            for label, t in list(self.last_block.items()):
+                if time.time() - t < self.STALL_AFTER:
+                    if label in self.stalled:
+                        self.stalled.discard(label)
+                        self.on_status(f"The sound from '{label}' is back.")
+                elif label not in self.stalled:
+                    self.stalled.add(label)
+                    self._alert(f"No sound is coming from '{label}' any more. It may have been unplugged or switched off. "
+                                "Everything so far is saved. Press Stop, then Start to carry on.")
+
+    def _reconnect(self, label, dev, err, seg):
+        """The sound source failed. Say so once, finish the sentence that was being spoken, then wait a little and look the
+        device up again. Returns the device to try next, or None when Stop was pressed meanwhile."""
+        if label not in self.lost:
+            self.lost[label] = 1.0
+            self._alert(f"Lost the sound from '{label}' ({str(err)[:80]}). Trying to get it back...")
+            got = seg.flush()
+            if got is not None:
+                self.chunks.put((label, got[0], got[1]))
+        wait = self.lost[label]
+        self.lost[label] = min(wait * 2, 10.0)
+        if self.stop_flag.wait(wait):
+            return None
+        try:  # a replugged device can be a new object: look it up by name again
+            computer, mics = audio.list_sources()
+            dev = {**computer, **mics}.get(label) or dev
+        except Exception:
+            pass
+        return dev
+
+    def _source_is_back(self, label, writer, seg):
+        """First sound after a failure: fill the gap with silence, so this source's later lines stay in step with the clock."""
+        self.lost.pop(label, None)
+        if not self.paused.is_set():
+            # shortcut: the fill stops at 30 minutes (a longer outage shifts the later line times); lectures aren't that long
+            gap = min(int((time.time() - self.last_block.get(label, time.time())) * SAMPLE_RATE), 1800 * SAMPLE_RATE)
+            quiet = np.zeros(SAMPLE_RATE, dtype=np.float32)
+            while gap > 0:
+                n = min(gap, SAMPLE_RATE)
+                self._disk(label, audio.write_block, writer, quiet[:n])
+                seg.feed(quiet[:n])
+                gap -= n
+        self.on_status(f"The sound from '{label}' is back.")
+
+    def _disk(self, label, fn, *args):
+        """Saving the audio can fail (the disk is full). Say so once and keep listening: the lines still get typed."""
+        try:
+            fn(*args)
+        except OSError as e:
+            if label not in self.disk_full:
+                self.disk_full.add(label)
+                self._alert(f"The audio can't be saved ({e.strerror or e}). Free up some space on your computer. "
+                            "The typing carries on, and Stop will save what it can.")
+
     def _capture_loop(self, label, dev):
         audio.com_init()
         seg = audio.Segmenter()
-        writer = audio.open_wav_writer(self.parts[label])
+        writer = None
         last_partial = time.time()
         last_len = 0
         last_flush = last_follow = time.time()
         was_paused = False
         try:
+            writer = audio.open_wav_writer(self.parts[label])
             follow = label.endswith("(computer audio)") and sys.platform == "win32"
             while True:
                 moved = None
-                with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=audio.blocksize(SAMPLE_RATE // 8)) as rec:
-                    while not self.stop_flag.is_set():
-                        if follow and time.time() - last_follow > 3:  # headphones plugged in or output switched: keep recording what is played
-                            last_follow = time.time()
-                            moved = audio.moved_output(dev)
-                            if moved:
-                                break
-                        data = rec.record(numframes=SAMPLE_RATE // 8)
-                        if self.paused.is_set():  # keep the device drained, but throw the sound away: not saved, not transcribed
-                            if not was_paused:
-                                was_paused = True
-                                if self.on_level:
-                                    self.on_level(label, 0.0)
-                                got = seg.flush()  # finish the sentence being spoken at the moment of pausing
+                try:
+                    with dev.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=audio.blocksize(SAMPLE_RATE // 8)) as rec:
+                        while not self.stop_flag.is_set():
+                            if follow and time.time() - last_follow > 3:  # headphones plugged in or output switched: keep recording what is played
+                                last_follow = time.time()
+                                moved = audio.moved_output(dev)
+                                if moved:
+                                    break
+                            data = rec.record(numframes=SAMPLE_RATE // 8)
+                            if label in self.lost:
+                                self._source_is_back(label, writer, seg)
+                            self.last_block[label] = time.time()
+                            if self.paused.is_set():  # keep the device drained, but throw the sound away: not saved, not transcribed
+                                if not was_paused:
+                                    was_paused = True
+                                    if self.on_level:
+                                        self.on_level(label, 0.0)
+                                    got = seg.flush()  # finish the sentence being spoken at the moment of pausing
+                                    last_len = 0
+                                    with self.lock:
+                                        self.final_end[label] = seg.consumed / SAMPLE_RATE
+                                        self.pending.pop(label, None)
+                                    seg.flushed = False
+                                    if got is not None:
+                                        self.chunks.put((label, got[0], got[1]))
+                                continue
+                            was_paused = False
+                            block = np.asarray(data, dtype=np.float32).reshape(-1)
+                            if label in self.aec:
+                                block = self.aec[label].process(block)
+                                if not len(block):
+                                    continue
+                            elif self.aec and label.endswith("(computer audio)"):
+                                for c in self.aec.values():
+                                    c.push_ref(block)
+                            self._disk(label, audio.write_block, writer, block)
+                            self._level(label, block)
+                            if time.time() - last_flush > 5:
+                                last_flush = time.time()
+                                self._disk(label, audio.flush_wav, writer)
+                            got = seg.feed(block)
+                            if seg.flushed:
+                                seg.flushed = False
                                 last_len = 0
                                 with self.lock:
                                     self.final_end[label] = seg.consumed / SAMPLE_RATE
                                     self.pending.pop(label, None)
-                                seg.flushed = False
-                                if got is not None:
-                                    self.chunks.put((label, got[0], got[1]))
-                            continue
-                        was_paused = False
-                        block = np.asarray(data, dtype=np.float32).reshape(-1)
-                        if label in self.aec:
-                            block = self.aec[label].process(block)
-                            if not len(block):
-                                continue
-                        elif self.aec and label.endswith("(computer audio)"):
-                            for c in self.aec.values():
-                                c.push_ref(block)
-                        audio.write_block(writer, block)
-                        self._level(label, block)
-                        if time.time() - last_flush > 5:
-                            last_flush = time.time()
-                            audio.flush_wav(writer)
-                        got = seg.feed(block)
-                        if seg.flushed:
-                            seg.flushed = False
-                            last_len = 0
-                            with self.lock:
-                                self.final_end[label] = seg.consumed / SAMPLE_RATE
-                                self.pending.pop(label, None)
-                        if got is not None:
-                            self.chunks.put((label, got[0], got[1]))
-                        elif self.partials and time.time() - last_partial >= self.partial_gap:
-                            last_partial = time.time()
-                            # only re-listen when there is at least half a second of new speech
-                            if len(seg.buf) - last_len >= SAMPLE_RATE // 2:
-                                snap = seg.peek()
-                                if snap is not None:
-                                    last_len = len(seg.buf)
-                                    with self.lock:
-                                        self.pending[label] = snap
-                    if label in self.aec:  # the last bit of audio the echo canceller was still holding
-                        tail = self.aec[label].flush()
-                        if len(tail):
-                            audio.write_block(writer, tail)
-                            got = seg.feed(tail)
                             if got is not None:
                                 self.chunks.put((label, got[0], got[1]))
-                    got = seg.flush()
-                    if got is not None:
-                        self.chunks.put((label, got[0], got[1]))
+                            elif self.partials and time.time() - last_partial >= self.partial_gap:
+                                last_partial = time.time()
+                                # only re-listen when there is at least half a second of new speech
+                                if len(seg.buf) - last_len >= SAMPLE_RATE // 2:
+                                    snap = seg.peek()
+                                    if snap is not None:
+                                        last_len = len(seg.buf)
+                                        with self.lock:
+                                            self.pending[label] = snap
+                        if label in self.aec:  # the last bit of audio the echo canceller was still holding
+                            tail = self.aec[label].flush()
+                            if len(tail):
+                                self._disk(label, audio.write_block, writer, tail)
+                                got = seg.feed(tail)
+                                if got is not None:
+                                    self.chunks.put((label, got[0], got[1]))
+                        got = seg.flush()
+                        if got is not None:
+                            self.chunks.put((label, got[0], got[1]))
+                except Exception as e:  # the microphone or speaker failed mid-recording: don't give up on the lecture
+                    if self.stop_flag.is_set():
+                        break
+                    dev = self._reconnect(label, dev, e, seg)
+                    if dev is None:
+                        break
+                    continue
                 if not moved or self.stop_flag.is_set():
                     break
                 dev = moved
                 self.on_status(f"Sound output changed. Now recording from {dev.name}.")
         except Exception as e:  # device problems should not crash the app
-            self.on_status(f"Audio problem with '{label}': {e}")
+            self._alert(f"Audio problem with '{label}': {e}")
         finally:
-            writer.close()
+            if writer is not None:
+                writer.close()
 
     SILENT = 0.004  # louder than this counts as sound
 
@@ -484,7 +580,8 @@ class Engine:
             self.on_status("No sound heard yet. Check the right microphone is chosen and not muted.")
         elif label.endswith("(computer audio)") and label not in self.warned_src and self.elapsed() > 10 and self.peaks.get(label, 1) < self.SILENT:
             self.warned_src.add(label)  # the computer's own sound is silent while something else is not
-            self.on_status("No computer sound heard yet. Check the video is playing, the volume is up, and Windows is playing through the same output you ticked.")
+            out = "Windows is playing through the same output you ticked" if sys.platform == "win32" else "the Mac's sound output is your Multi-Output Device (speakers + BlackHole)"
+            self.on_status(f"No computer sound heard yet. Check the video is playing, the volume is up, and {out}.")
 
     ECHO_HOLD = 4.0  # seconds a microphone line waits, so the computer audio's version of the same words is written first
 
@@ -568,7 +665,7 @@ class Engine:
     def _transcribe_loop(self):
         held = []  # (ready time, chunk): microphone chunks waiting out ECHO_HOLD
         while not (self.stop_flag.is_set() and self.chunks.empty() and not held and
-                   not any(t.is_alive() for t in self.threads[1:])):
+                   (self.abandon.is_set() or not any(t.is_alive() for t in self.threads[1:]))):
             ready = next((h for h in held if h[0] <= time.time() or self.stop_flag.is_set()), None)
             try:
                 if ready:

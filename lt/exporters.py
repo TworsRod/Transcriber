@@ -108,7 +108,7 @@ def _docx_slides(doc, session):
             doc.add_picture(str(folder / "slides" / x["file"]), width=Cm(15))
         except Exception:
             continue
-        doc.add_paragraph(f"[{fmt_time(x['t'])}] {said}".strip())
+        doc.add_paragraph(_xml_safe(f"[{fmt_time(x['t'])}] {said}".strip()))
 
 
 def to_docx(session, path, notes="", include_transcript=True):
@@ -127,12 +127,13 @@ def to_docx(session, path, notes="", include_transcript=True):
         st = doc.styles[name]
         st.font.name = "Calibri"
         st.font.color.rgb = RGBColor(0x1F, 0x3A, 0x5F)
-    doc.add_heading(_title(session), 0)
-    doc.add_paragraph(_header_lines(session)).runs[0].italic = True
+    notes = _xml_safe(notes)
+    doc.add_heading(_xml_safe(_title(session)), 0)
+    doc.add_paragraph(_xml_safe(_header_lines(session))).runs[0].italic = True
 
     def add_runs(par, text):
         for t, bold in _bold_runs(text):
-            r = par.add_run(t)
+            r = par.add_run(_xml_safe(t))
             r.bold = bold
 
     for kind, text in parse_markdown(notes):
@@ -150,9 +151,14 @@ def to_docx(session, path, notes="", include_transcript=True):
             if t:
                 p.add_run(f"[{t}] ").bold = True
             if who:
-                p.add_run(f"{who}: ").bold = True
-            p.add_run(text)
+                p.add_run(_xml_safe(f"{who}: ")).bold = True
+            p.add_run(_xml_safe(text))
     doc.save(str(path))
+
+
+def _xml_safe(text):
+    """Word files can't hold most control characters (a form feed from copied PDF text, a stray NUL); python-docx refuses them."""
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
 
 
 def to_pdf(session, path, notes="", include_transcript=True):

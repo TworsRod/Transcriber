@@ -1,5 +1,9 @@
 """Paths and saved settings."""
 import json
+import math
+import os
+import secrets
+import sys
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent.parent
@@ -80,6 +84,28 @@ def machine_id():
     return _machine[0]
 
 
+def atomic_write(path, text):
+    """Write via a temp file so a crash or power cut never leaves a half-written file."""
+    path = Path(path)
+    tmp = path.with_name(f"{path.name}.{secrets.token_hex(3)}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def valid_setting(key, value):
+    """The same kind of value as the default (a number stays a number) and nothing absurd: a wrong type saved here would break every later start."""
+    want = DEFAULT_SETTINGS[key]
+    if isinstance(want, bool):
+        return isinstance(value, bool)
+    if isinstance(want, (int, float)):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and abs(value) < 1e9 and math.isfinite(value)
+    return isinstance(value, str) and len(value) <= 20_000
+
+
 def _read_file():
     try:
         d = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
@@ -109,9 +135,11 @@ def save_settings(s):
         out.update({k: v for k, v in s.items() if k not in DEVICE_KEYS})
         out["per_device"] = per
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps(out, indent=2), encoding="utf-8")
-    except OSError:
-        pass
+        atomic_write(SETTINGS_FILE, json.dumps(out, indent=2))
+        return True
+    except OSError as e:
+        print(f"Couldn't save the settings: {e}", file=sys.stderr)  # goes to the shareable log; the old file is untouched
+        return False
 
 
 def export_settings(s):
@@ -123,7 +151,7 @@ def import_settings(s, data):
     """Apply a settings file from export_settings. Unknown or wrongly-typed entries are skipped. Returns how many were applied."""
     n = 0
     for k, v in (data or {}).items():
-        if k in export_settings(DEFAULT_SETTINGS) and isinstance(v, type(DEFAULT_SETTINGS[k])) and not isinstance(v, (dict, list)):
+        if k in export_settings(DEFAULT_SETTINGS) and valid_setting(k, v):
             s[k] = v
             n += 1
     return n

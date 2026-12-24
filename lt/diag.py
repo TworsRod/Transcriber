@@ -50,21 +50,38 @@ def install():
         _installed = True
 
 
+def _hide_home_path(m):
+    """A path inside the home folder: school, course and folder names go; a file name like settings.json stays."""
+    segs = re.split(r"[\\/]", m.group(1))[1:]
+    last, _, rest = segs[-1].partition(" ")  # a path can hold spaces; where it ends is a guess, so only the last piece is cut at a space
+    tail = f"/{last}" if re.search(r"\.\w{1,5}$", last) else ""
+    return "<home>/..." + tail + (f" {rest}" if rest else "")
+
+
+def _hide_sentence(m):
+    return f"{m.group(1)}<text>{m.group(1)}" if m.group(2).count(" ") >= 5 else m.group(0)  # words someone said, in an error message
+
+
 def scrub(text, extra=()):
     """Remove anything that could identify the person or their computer."""
-    text = re.sub(r'File "[^"]*?([\\/](?:lt|tools|tests)[\\/][^"]+)"', r'File "<app>\1"', text)  # where the app is installed
-    text = re.sub(r'File "[^"]*?([\\/]Lib[\\/][^"]+)"', r'File "<python>\1"', text)
-    for folder, tag in ((config.APP_DIR, "<app>"), (Path.home(), "<home>")):
+    text = re.sub(r'File "[^"\n]{0,400}?([\\/](?:lt|tools|tests)[\\/][^"\n]+)"', r'File "<app>\1"', text)  # where the app is installed
+    text = re.sub(r'File "[^"\n]{0,400}?([\\/]Lib[\\/][^"\n]+)"', r'File "<python>\1"', text)
+    text = re.sub(r'File "[^"\n]{0,400}?([\\/]site-packages[\\/][^"\n]+)"', r'File "<python>\1"', text)  # which library failed is worth keeping
+    for folder, tag in ((config.DATA_DIR, "<data folder>"), (config.APP_DIR, "<app>"), (Path.home(), "<home>")):  # the notes folder sits inside home
         text = text.replace(str(folder), tag)
-    for word in {getpass.getuser(), socket.gethostname(), Path.home().name, *extra}:
+    text = re.sub(r"(<data folder>[\\/])\d{4}-\d{2}-\d{2}_[^\\/\s'\"]*", r"\1<note>", text)  # a note's folder name holds its module
+    text = re.sub(r"<home>((?:[\\/][^\\/\n'\"]+)+)", _hide_home_path, text)  # school, course and folder names inside the home folder
+    text = re.sub(r"((?:\\\\){1,2})[A-Za-z0-9_.$-]{2,}(?=\\)", r"\1<host>", text)  # a network share's computer name (before names are swapped)
+    for word in sorted({getpass.getuser(), socket.gethostname(), Path.home().name, *extra}, key=len, reverse=True):  # longest first, or "rod" leaves "<name>.smith"
         if word and len(word) > 2:
             text = re.sub(re.escape(word), "<name>", text, flags=re.I)
-    text = re.sub(r"[A-Za-z]:\\Users\\[^\\\s]+", r"C:\\Users\\<user>", text)
+    text = re.sub(r"[A-Za-z]:\\Users\\[^\\\s]+", r"C:\\Users\\<user>", text, flags=re.I)
     text = re.sub(r"/(?:Users|home)/[^/\s]+", "/<user>", text)
-    text = text.replace(str(config.DATA_DIR), "<data folder>")
-    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "<email>", text)
+    text = re.sub(r"/Volumes/[^/\s'\"]+", "/Volumes/<drive>", text)  # an external drive's name
+    text = re.sub(r"[\w.+-]{1,64}@[\w-]{1,255}\.[\w.-]{1,255}", "<email>", text)  # bounded, or a long line of letters takes minutes
     text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "<ip>", text)
     text = re.sub(r"(token|cookie|lt)=[^\s;&]+", r"\1=<hidden>", text, flags=re.I)
+    text = re.sub(r"(['\"])([^'\"\n]{40,})\1", _hide_sentence, text)
     return text
 
 

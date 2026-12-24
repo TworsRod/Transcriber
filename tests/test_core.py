@@ -77,7 +77,9 @@ class FakeOllama(BaseHTTPRequestHandler):
         n = int(self.headers["Content-Length"]); req = json.loads(self.rfile.read(n))
         FakeOllama.prompts.append(req["prompt"])
         self.send_response(200); self.end_headers()
-        self.wfile.write(json.dumps({"response": " ok:" + str(len(FakeOllama.prompts))}).encode())
+        # like the real thing: the answer, then a closing line that says it is finished
+        self.wfile.write((json.dumps({"response": " ok:" + str(len(FakeOllama.prompts)), "done": False}) + "\n"
+                          + json.dumps({"response": "", "done": True}) + "\n").encode())
 
 
 def test_llm(tmp_path, monkeypatch):
@@ -109,7 +111,7 @@ def test_updater(tmp_path, monkeypatch):
     z_path = tmp_path / "z.zip"; z_path.write_bytes(zbuf.getvalue())
     changed = updater.apply_update(z_path.as_uri(), app)
     assert (app / "app.py").read_text() == "new" and (app / "lt" / "x.py").exists()
-    assert (app / "start.bat").read_text() == "OLDBAT" and (app / "new.bat").exists()
+    assert (app / "start.bat").read_text() == "OLDBAT" and not (app / "new.bat").exists()  # launchers are never touched
     assert (app / ".venv" / "keep").exists() and "requirements.txt" not in changed
     assert updater.vtuple("1.10.0") > updater.vtuple("1.9.2")
     bad = tmp_path / "bad.zip"
@@ -310,6 +312,7 @@ def test_update_can_be_rolled_back(tmp_path, monkeypatch):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("r/app.py", "new")
+        z.writestr("r/VERSION", "1.0.1")
         z.writestr("r/extra.txt", "added")
     zpath = tmp_path / "u.zip"
     zpath.write_bytes(buf.getvalue())
@@ -765,7 +768,7 @@ def test_updater_ssl_context_falls_back_to_system_certs(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", lambda n, *a, **k: (_ for _ in ()).throw(ImportError()) if n in ("certifi", "truststore") else real(n, *a, **k))
     seen = []
     monkeypatch.setattr(ssl, "create_default_context", lambda cafile=None: seen.append(cafile) or "ctx")
-    monkeypatch.setattr(updater.Path, "exists", lambda self: str(self) == "/etc/ssl/cert.pem")
+    monkeypatch.setattr(updater.Path, "exists", lambda self: self.as_posix() == "/etc/ssl/cert.pem")
     assert updater._ssl_contexts() == ["ctx", "ctx"] and seen == ["/etc/ssl/cert.pem", None]
 
 

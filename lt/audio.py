@@ -273,15 +273,17 @@ def write_wav(path, samples):
 
 
 def mix_wavs(paths, out_path):
-    """Combine several mono 16 kHz WAVs into one (sums them, clipped). Deletes the inputs."""
+    """Combine several mono 16 kHz WAVs into one (sums them, clipped). Deletes the inputs, but only once the mix is complete,
+    so a crash half-way never leaves a short audio.wav standing in for the real recording."""
     paths = [p for p in paths if os.path.exists(p)]
     if not paths:
         return False
     if len(paths) == 1:
         os.replace(paths[0], out_path)
         return True
+    side = str(out_path) + ".part"
     readers = [wave.open(str(p), "rb") for p in paths]
-    out = open_wav_writer(out_path)
+    out = open_wav_writer(side)
     try:
         step = SAMPLE_RATE * 30
         while True:
@@ -293,10 +295,18 @@ def mix_wavs(paths, out_path):
             for b in blocks:
                 mix[:len(b)] += b
             write_block(out, mix)
+    except BaseException:
+        out.close()
+        try:
+            os.remove(side)
+        except OSError:
+            pass
+        raise
     finally:
         for r in readers:
             r.close()
-        out.close()
+    out.close()
+    os.replace(side, out_path)
     for p in paths:
         try:
             os.remove(p)

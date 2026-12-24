@@ -1,8 +1,8 @@
 """Saved sessions: one folder per recording with meta, transcript segments, audio and notes."""
 import bisect
 import json
-import os
 import re
+import sys
 import threading
 import time
 from datetime import datetime
@@ -43,12 +43,40 @@ def strip_points(text):
     return "\n".join(_POINT.sub("", line) for line in (text or "").splitlines())
 
 
-def _atomic_write(path, text):
-    """Write via a temp file so a crash or power cut never leaves a half-written file."""
-    path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+_atomic_write = config.atomic_write  # one crash-safe writer for the whole app
+
+
+def _segments_from_transcript(path):
+    """Best effort: '[12:03] words' lines back into segments (a line's end is where the next one starts)."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows = []
+    for m in re.finditer(r"^\[((?:\d+:)?\d{1,2}:\d{2})\] (.*(?:\n(?!\n|\[).*)*)", text, re.M):
+        rows.append((_stamp_seconds(m.group(1)), m.group(2).strip()))
+    return [{"t0": float(t), "t1": float(min(rows[i + 1][0], t + 30) if i + 1 < len(rows) else t + 5), "text": words, "source": "", "speaker": ""}
+            for i, (t, words) in enumerate(rows) if words]
+
+
+def single_instance(path):
+    """Hold a lock for as long as this program runs. Returns the open file to keep, or None when another copy of the app holds it.
+    Two copies at once would each 'recover' the other's live recording, so the second one must stand aside."""
+    f = open(path, "a+")
+    try:
+        if sys.platform.startswith("win"):
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        if isinstance(e, BlockingIOError) or e.errno in (13, 36):  # "someone else has it" (EACCES / EDEADLK on Windows)
+            f.close()
+            return None
+        # a drive that can't lock (some cloud folders): carry on as before rather than refuse to start
+    return f
 
 
 class Session:
@@ -67,14 +95,16 @@ class Session:
     def create(cls, module="", title="", source="recording", language=None, root=None):
         root = Path(root) if root else config.DATA_DIR
         now = datetime.now()
-        slug = re.sub(r"[^A-Za-z0-9]+", "-", module).strip("-")
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", module).strip("-")[:60]  # a folder name has a length limit
         name = now.strftime("%Y-%m-%d_%H-%M") + (f"_{slug}" if slug else "")
-        folder = root / name
-        n = 2
-        while folder.exists():
-            folder = root / f"{name}_{n}"
-            n += 1
-        folder.mkdir(parents=True)
+        folder, n = root / name, 2
+        while True:  # two notes started in the same minute must not fight over one folder
+            try:
+                folder.mkdir(parents=True)
+                break
+            except FileExistsError:
+                folder = root / f"{name}_{n}"
+                n += 1
         s = cls(folder)
         s.meta = {
             "title": title or "", "module": module or "", "source": source,
@@ -90,7 +120,12 @@ class Session:
         s.meta = json.loads((s.folder / "meta.json").read_text(encoding="utf-8"))
         seg = s.folder / "segments.json"
         if seg.exists():
-            s.segments = json.loads(seg.read_text(encoding="utf-8"))
+            try:
+                s.segments = json.loads(seg.read_text(encoding="utf-8"))
+            except ValueError:  # cut short by a power cut in an older version: keep it aside, rebuild from the transcript text
+                seg.replace(s.folder / "segments.damaged.json")
+                s.segments = _segments_from_transcript((s.folder / "transcript.txt"))
+                _atomic_write(seg, json.dumps(s.segments, ensure_ascii=False))
         return s
 
     # ---- saving
@@ -211,7 +246,7 @@ class Session:
         self.save_notes(f.read_text(encoding="utf-8"), force=True)
 
     def write_text(self, name, text):
-        (self.folder / name).write_text(text, encoding="utf-8")
+        _atomic_write(self.folder / name, text)
 
 
 def list_sessions(root=None):

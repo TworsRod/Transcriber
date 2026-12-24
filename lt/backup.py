@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import config
 
-SKIP = {".tmp", ".index.db", ".index.db-journal", ".pending_delete", ".window", "models", ".running.json"}
+SKIP = {".tmp", ".index.db", ".index.db-journal", ".pending_delete", ".window", "models", ".running.json", ".lock", "phone"}  # "phone" holds a private key while sharing
 
 
 def suggestions():

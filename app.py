@@ -17,9 +17,10 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from lt import tray, config, engine, selfcheck, web
+from lt import tray, config, engine, maintenance, selfcheck, store, web
 
 RUNNING = config.DATA_DIR / ".running.json"
+_instance_lock = None  # held for as long as the program runs
 
 
 def find_browser():
@@ -69,12 +70,42 @@ def already_running():
     return None
 
 
+def write_private(path, text):
+    """A file only this account can read, from the first moment it exists (the key to the app is inside)."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+
 def main():
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        try:  # on a shared Mac or Linux computer, other accounts must not be able to browse the lectures
+            os.chmod(config.DATA_DIR, 0o700)
+        except OSError:
+            pass  # a drive that has no permissions (USB stick, some cloud folders)
     info = already_running()
     if info:
         open_window(f"http://127.0.0.1:{info['port']}/?t={info['token']}")
         return
+    # Only one copy at a time. A second copy would "rescue" the first one's live recording (and mix away its audio parts),
+    # which is what happens if the first is too busy to answer the check above. After a restart the old copy is still letting go.
+    global _instance_lock
+    for _ in range(40 if os.environ.get("LT_RESTART_PORT") else 1):
+        _instance_lock = store.single_instance(config.DATA_DIR / ".lock")
+        if _instance_lock:
+            break
+        time.sleep(0.5)
+    if not _instance_lock:
+        for _ in range(20):  # it's open but slow to answer: give it a moment, then show its window
+            info = already_running()
+            if info:
+                open_window(f"http://127.0.0.1:{info['port']}/?t={info['token']}")
+                return
+            time.sleep(0.5)
+        print("Live Transcriber is already open. Look for its window, or close it before starting another copy.")
+        return
+    maintenance.sweep_uploads()  # recordings uploaded for import that never finished
     # after a restart the new program takes over the old address and key, so the open page can simply reconnect
     old_port = int(os.environ.pop("LT_RESTART_PORT", "0") or 0)
     old_token = os.environ.pop("LT_RESTART_TOKEN", "")
@@ -91,11 +122,7 @@ def main():
     if old_port and old_token:
         state.token = old_token
     port = httpd.server_address[1]
-    RUNNING.write_text(json.dumps({"port": port, "token": state.token}))
-    try:
-        RUNNING.chmod(0o600)  # on a shared computer, other accounts must not be able to read the app's key
-    except OSError:
-        pass
+    write_private(RUNNING, json.dumps({"port": port, "token": state.token}))  # on a shared computer, other accounts mustn't read the app's key
     url = f"http://127.0.0.1:{port}/?t={state.token}"
     icon = None
     if state.settings.get("tray", True):

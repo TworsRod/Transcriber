@@ -58,13 +58,16 @@ def make_cert(ips, folder):
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .sign(key, hashes.SHA256()))
     kp, cp = folder / "key.pem", folder / "cert.pem"
-    kp.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-    try:
-        os.chmod(kp, 0o600)
-    except OSError:
-        pass
+    fd = os.open(kp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # private from the first moment it exists
+    with os.fdopen(fd, "wb") as f:
+        f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     cp.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     return cp, kp
+
+
+def _same(a, b):
+    """Compare two secrets. As bytes, so odd characters in what a stranger sends can't crash the check."""
+    return secrets.compare_digest(str(a).encode("utf-8", "replace"), str(b).encode("utf-8", "replace"))
 
 
 class PhoneSource:
@@ -135,6 +138,11 @@ class PhoneHub:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(str(cert), str(key))
+        for f in (cert, key):  # loaded now, so the private key doesn't need to stay on disk (or be copied into a backup)
+            try:
+                f.unlink()
+            except OSError:
+                pass
         httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)  # handshake happens per connection, off the accept loop
         httpd.daemon_threads = True
         self.httpd = httpd
@@ -169,6 +177,24 @@ class PhoneHub:
 
 
 class _Server(ThreadingHTTPServer):
+    MAX_CONNECTIONS = 24  # one phone needs two or three; anyone else on the Wi-Fi can't pin down hundreds of threads
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._slots = threading.BoundedSemaphore(self.MAX_CONNECTIONS)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)  # too many at once: turn the extra ones away
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
     def handle_error(self, request, client_address):
         pass  # failed handshakes and dropped connections from the network are not worth a message
 
@@ -178,7 +204,7 @@ class _Handler(BaseHTTPRequestHandler):
     timeout = 60
 
     def setup(self):
-        self.request.settimeout(10)
+        self.request.settimeout(5)
         self.request.do_handshake()
         self.request.settimeout(60)
         super().setup()
@@ -236,13 +262,13 @@ class _Handler(BaseHTTPRequestHandler):
             if not (ip.is_private or ip.is_loopback or ip.is_link_local):
                 return self._send(403, b"Forbidden", "text/plain")
             parts = [p for p in urlparse(self.path).path.split("/") if p]
-            if len(parts) < 2 or parts[0] != "p" or not hub.token or not secrets.compare_digest(parts[1], hub.token):
+            if len(parts) < 2 or parts[0] != "p" or not hub.token or not _same(parts[1], hub.token):
                 return self._send(404, b"Not found", "text/plain")
             hub.last_seen = time.time()
             rest = parts[2:]
             mine = self._cookie()
             if rest == [] and self.command == "GET":
-                if hub.claim and not (mine and secrets.compare_digest(mine, hub.claim)):
+                if hub.claim and not (mine and _same(mine, hub.claim)):
                     return self._send(403, "Another phone is already connected. Stop phone sharing on the computer and start it again.".encode(), "text/plain")
                 if not hub.claim:
                     hub.claim = secrets.token_urlsafe(18)
@@ -254,7 +280,7 @@ class _Handler(BaseHTTPRequestHandler):
                                   {"Set-Cookie": f"ph={hub.claim}; Path=/; Secure; HttpOnly; SameSite=Strict"})
             if rest == ["phone.js"] and self.command == "GET":
                 return self._send(200, (WEB / "phone.js").read_bytes(), "application/javascript; charset=utf-8")
-            if not (mine and hub.claim and secrets.compare_digest(mine, hub.claim)):
+            if not (mine and hub.claim and _same(mine, hub.claim)):
                 return self._send(403, b"Forbidden", "text/plain")
             if rest == ["state"] and self.command == "GET":
                 return self._json(hub.app.phone_view())

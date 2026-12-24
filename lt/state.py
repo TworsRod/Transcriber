@@ -75,6 +75,7 @@ class AppState:
         self.rec_started = 0.0     # moves later by the length of each pause, so "now - rec_started" is the recording time so far
         self.paused_at = None      # when the current pause began (None = not paused)
         self.starting = False
+        self._start_lock = threading.Lock()
         self.cancel_flags = {}
         self.gates = {"heavy": threading.Semaphore(1 if (os.cpu_count() or 4) < 8 else 2), "ai": threading.Semaphore(1)}
         self.tray_on = False       # a corner-of-the-screen icon keeps the app running after the window closes
@@ -85,6 +86,7 @@ class AppState:
         self.jobs = {}             # id -> dict
         self.job_lock = threading.Lock()
         self.live_busy = False
+        self.live_notes_off = False  # live notes gave up for THIS recording; the setting itself is left alone
         self.live_t = 0.0
         self.last_live = 0.0
         self.sources = None        # cached (computer, mics)
@@ -100,12 +102,12 @@ class AppState:
         return self.rec is not None
 
     def save_settings(self):
-        config.save_settings(self.settings)
+        return config.save_settings(self.settings)
 
     def session(self, sid):
         if self.rec is not None and self.rec.folder.name == sid:
             return self.rec  # the live one, so edits and text stay in step
-        if not re.fullmatch(r"\w[\w.\-]*", sid or ""):
+        if not re.fullmatch(r"\w[\w.\-]*", sid or "") or len(sid) > 150:
             raise ApiError("Couldn't find that.", 404)
         folder = config.DATA_DIR / sid
         if not (folder / "meta.json").exists():
@@ -134,7 +136,7 @@ class AppState:
     JOB_CLASS = {"import": "heavy", "polish": "heavy", "speakers": "heavy", "separate": "heavy", "notes": "ai", "translate": "ai", "terms": "ai", "chapters": "ai", "study": "ai", "recipe": "ai"}
     CANCELLABLE = {"import"}
 
-    def start_job(self, kind, sid, fn):
+    def start_job(self, kind, sid, fn, cleanup=None):
         jid = secrets.token_hex(4)
         cls = self.JOB_CLASS.get(kind)
         job = {"id": jid, "kind": kind, "session": sid, "message": "Starting...", "done": False, "error": "",
@@ -198,8 +200,13 @@ class AppState:
             finally:
                 if got:
                     self.gates[cls].release()
-            if job["cancelled"] and kind == "import" and sid:
-                try:  # stopped before anything was written: don't leave an empty note behind
+                if cleanup:  # whatever the job was given to work on (an uploaded file) goes whether it ran, failed or was cancelled
+                    try:
+                        cleanup()
+                    except Exception:
+                        pass
+            if (job["cancelled"] or job["error"]) and kind == "import" and sid:
+                try:  # stopped or failed before anything was written: don't leave an empty note behind
                     sess = self.session(sid)
                     if not sess.segments:
                         trash.move_to_trash(sess.folder)
@@ -256,10 +263,22 @@ class AppState:
             name = "small"
         return name
 
-    def start_recording(self, use_computer, use_mic, module, template=None, only=None, slides=False):
+    def start_recording(self, *args, **kw):
+        """Two Starts at the same moment (two windows, a double click) would each begin a recording and leave one running that
+        Stop can't reach. The second one is told to wait."""
+        if not self._start_lock.acquire(blocking=False):
+            raise ApiError("A recording is already starting.")
+        try:
+            return self._start_recording(*args, **kw)
+        finally:
+            self._start_lock.release()
+
+    def _start_recording(self, use_computer, use_mic, module, template=None, only=None, slides=False):
         from . import engine as eng
-        if self.recording or self.starting:
+        if self.recording:
             raise ApiError("Already recording.")
+        if self.starting:  # Stop was pressed while the speech model was still loading: it has to finish first
+            raise ApiError("The speech model is still getting ready from your last Start. Try again in a moment.")
         computer, mics = ({}, {}) if only else self.devices(refresh=True)  # headphones may have been plugged in since the app opened
         sources = dict(only or {})
         if use_computer and computer:
@@ -289,24 +308,36 @@ class AppState:
         self.rec_started = time.time()
         self.paused_at = None
         self.live_t, self.last_live = 0.0, time.time()
-        model_name = chosen = self.resolve_model(translate)
-        switch = self._battery_switch(chosen)
-        if switch and power.on_battery():
-            model_name = switch.current = switch.low
-        e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial, on_level=self._on_level)
-        self.engine = e
-        glossary = self.glossary(module)
-        e.reduce_noise = bool(s.get("reduce_noise"))
-        e.live_translate = bool(s.get("live_translate")) and not translate  # "translate everything" already covers it
-        e.translator_name = s.get("translate_model") or "small"
-        e.fix = lambda t: projects.Project(sess.meta.get("module", "")).fix(t)
-        saving = bool(s.get("battery_saver", True)) and power.on_battery()
-        if saving:
-            e.min_gap = e.partial_gap = 3.0  # live typing re-listens less often, which saves battery
+        self.live_notes_off = False
+        try:
+            model_name = chosen = self.resolve_model(translate)
+            switch = self._battery_switch(chosen)
+            if switch and power.on_battery():
+                model_name = switch.current = switch.low
+            e = eng.Engine(sess, self._on_segment, self._on_status, on_partial=self._on_partial, on_level=self._on_level)
+            e.on_problem = lambda m: self.hub.publish("toast", level="error", text=m)  # a lost microphone must not go unnoticed
+            self.engine = e
+            glossary = self.glossary(module)
+            e.reduce_noise = bool(s.get("reduce_noise"))
+            e.live_translate = bool(s.get("live_translate")) and not translate  # "translate everything" already covers it
+            e.translator_name = s.get("translate_model") or "small"
+            e.fix = lambda t: projects.Project(sess.meta.get("module", "")).fix(t)
+            saving = bool(s.get("battery_saver", True)) and power.on_battery()
+            if saving:
+                e.min_gap = e.partial_gap = 3.0  # live typing re-listens less often, which saves battery
+        except Exception as ex:  # otherwise the app would say "recording" for ever and Start would never work again
+            traceback.print_exc()
+            self.starting, self.rec, self.engine = False, None, None
+            trash.delete_forever(sess.folder)  # the empty note this attempt made
+            raise ApiError(f"Couldn't start: {ex}", 500)
 
         def go():
             try:
                 e.start(sources, model_name, lang, translate, glossary, bool(s.get("live_typing", True)))
+                if e.stop_flag.is_set() or self.rec is not sess:  # Stop was pressed while the model loaded: nothing to switch on
+                    self.starting = False
+                    return
+                self.rec_started = e.t_start  # the clock the saved audio and every line use, so flags and typed notes line up with them
                 self.starting = False
                 if not self.rec_awake:
                     power.awake.__enter__()  # no sleeping mid-lecture; released when recording stops
@@ -472,7 +503,12 @@ class AppState:
     def _maybe_live_notes(self):
         mins = int(self.settings.get("live_notes_min") or 0)
         sess = self.rec
-        if not mins or not sess or self.live_busy or time.time() - self.last_live < mins * 60:
+        if not mins or not sess or self.live_notes_off or self.live_busy or time.time() - self.last_live < mins * 60:
+            return
+        if power.low_memory():  # as promised in v2.32: on 8 GB the notes AI waits until recording ends, or the Mac swaps and typing lags
+            self.live_notes_off = True
+            self.hub.publish("toast", level="info", text="Live notes are off on this computer: its memory is too small to run the notes AI "
+                                                         "alongside the speech model. The notes are written when you stop.")
             return
         segs = [g for g in list(sess.segments) if g["t0"] >= self.live_t]
         text = " ".join(g["text"] for g in segs)
@@ -491,8 +527,8 @@ class AppState:
                 self.live_t, self.last_live = t_to, time.time()
                 self.hub.publish("live_notes", id=sess.folder.name, text=sess.read_text("notes_live.md"))
             except Exception as ex:
-                self.settings["live_notes_min"] = 0
-                self.hub.publish("toast", level="error", text=f"Live notes stopped: {ex}")
+                self.live_notes_off = True
+                self.hub.publish("toast", level="error", text=f"Live notes stopped for this recording: {ex}")
             finally:
                 self.live_busy = False
         threading.Thread(target=go, daemon=True).start()
@@ -545,10 +581,15 @@ class AppState:
                 self.rec_awake = False
                 power.awake.__exit__(None, None, None)
             live, self.live_spk = self.live_spk, None
-            if live:
-                live.close()
-            refine = bool(sess.meta.pop("live_speakers", False)) and sess.segments
-            sess.save()
+            refine = False
+            try:
+                if live:
+                    live.close()
+                refine = bool(sess.meta.pop("live_speakers", False)) and sess.segments
+                sess.save()
+            except Exception as ex:  # e.g. the disk is full: the audio is already in the note's folder, and the app must not stay "recording"
+                traceback.print_exc()
+                self.hub.publish("toast", level="error", text=f"The last part couldn't be saved ({ex}). Free up some space on this computer; the audio is kept in the note's folder.")
             self.rec, self.engine = None, None
             self.hub.publish("recording", state="off", id=sid)
             self.hub.publish("sessions")
@@ -619,15 +660,15 @@ class AppState:
         def fn(progress):
             if len(text.split()) < llm.MIN_NOTES_WORDS:  # too little to write notes from: a small model would make something up
                 if quiet:
+                    self.backup_now()
                     return ""
                 raise ApiError("There isn't enough in this recording to write notes from yet.")
             try:
                 llm.check_model(model)
-            except llm.OllamaError:
+            except llm.OllamaError as ex:
                 if quiet:  # automatic notes: stay calm, the note still has its transcript
-                    self.hub.publish("toast", level="info",
-                                     text="Notes weren't written because the AI helper (Ollama) isn't running. "
-                                          "Open Ollama, then press Write notes.")
+                    self.hub.publish("toast", level="info", text=f"Notes weren't written. {ex} Then press Write notes.")
+                    self.backup_now()
                     return ""
                 raise
             self.hub.publish("notes_start", id=sid)
@@ -720,8 +761,9 @@ class AppState:
             llm.check_model(model)
             out = llm.translate(source, language, model, progress)
             sess.write_text(f"translation_{slugify(language)}.md", out + "\n")
-            sess.meta.setdefault("translations", {})[slugify(language)] = language
-            sess.save()
+            fresh = self.session(sid)  # the note may have been edited while this ran: add to its latest version, not the old copy
+            fresh.meta.setdefault("translations", {})[slugify(language)] = language
+            fresh.save()
             return slugify(language)
         return self.start_job("translate", sid, fn)
 
