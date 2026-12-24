@@ -2,7 +2,13 @@
   {
     "v": "2.46.0",
     "items": [
-      "Safer updates: the app now only offers versions that passed its automatic tests. If an update can't start, it puts the old version back by itself, and if the window stays blank it offers a \"Go back\" button."
+      "Test my setup (in Settings) now plays a short ping and listens for it, so you know before class that Zoom, Teams and videos will actually be recorded.",
+      "Notes and flashcards now point out numbers that were never said, typed or on your slides (\"Not heard in the lecture\"), so you can check them.",
+      "The live text is now cut at real pauses in the talking, so fewer sentences get chopped in half. Lines can appear a few seconds later than before.",
+      "Long lectures get one set of notes, with one summary and each heading once, instead of separate parts stacked on top of each other.",
+      "Calmer screens: shorter Settings and Modules pages; a note has just Edit, Share and More; one \"Improve transcript\" button that picks the model itself; one \"Translate into English\" switch and one \"Battery mode\"; separating overlapping voices is now inside \"Label speakers\". The speed benchmark and the distil-large-v3 model are gone (if you used that model you now get Turbo, which downloads once, about 1.6 GB).",
+      "Safer updates: the app now only offers versions that passed its automatic tests. If an update can't start, it puts the old version back by itself, and if the window stays blank it offers a \"Go back\" button.",
+      "Mac (macOS 14.2 or later): the app can now record the Mac's own sound without BlackHole. This is new and not yet tried on a real Mac, so test it on a video before you rely on it (the steps are under Settings, Updates & help). If you use BlackHole, it stays the default."
     ]
   },
   {
