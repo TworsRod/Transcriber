@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from lt import audio, config, engine, llm, store, web  # noqa: E402
+from lt import audio, config, engine, llm, selftest, store, web  # noqa: E402
 
 SCRIPT = [
     "Today we're looking at IFRS 16 and how lessees account for leases.",
@@ -73,6 +73,17 @@ class Dev:
     def recorder(self, samplerate, channels, blocksize): return Rec(self.level, self.pace)
 
 
+class PingRec(Rec):
+    def record(self, numframes):
+        x = super().record(numframes)
+        return x + (0.5 * np.sin(2 * np.pi * selftest.PING_HZ * np.arange(numframes) / 16000)).reshape(-1, 1).astype(np.float32)
+
+
+class Speakers(Dev):
+    """Computer audio that hears the setup test's ping."""
+    def recorder(self, samplerate, channels, blocksize): return PingRec(self.level, self.pace)
+
+
 def fake_generate(model, prompt, timeout=0, on_token=None, max_tokens=None, should_cancel=None):
     if "Question:" in prompt:
         text = "Lessees recognise a right-of-use asset and a lease liability for almost every lease [1]."
@@ -108,7 +119,8 @@ def install(root, pace=0.25):
     root = Path(root)
     config.DATA_DIR = root
     config.SETTINGS_FILE = root / "settings.json"
-    audio.list_sources = lambda: ({"Speakers (computer audio)": Dev(0.1, pace)}, {"Built-in microphone": Dev(0.08, pace)})
+    audio.list_sources = lambda: ({"Speakers (computer audio)": Speakers(0.1, pace)}, {"Built-in microphone": Dev(0.08, pace)})
+    selftest._play = lambda path: True
     engine.load_model = lambda name, progress=lambda m: None: Model()
     llm.generate = fake_generate
     llm.check_model = lambda m: None

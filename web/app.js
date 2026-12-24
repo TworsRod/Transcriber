@@ -1108,7 +1108,7 @@ function settingsView() {
     <span class="hint">Can't be undone. Settings and downloaded models stay.</span></section>
   <section class="section" id="sec-advanced" data-level="adv"><h2>Advanced</h2>
     ${chk("tray", s.tray !== false, "Keep an icon in the corner of the screen", "Start and stop recording from the tray or menu bar. Applies next time you open the app.")}
-    <h3>Test my setup</h3><p class="hint">Checks your microphone, computer audio, the notes AI and speed. Speak while it runs.</p>
+    <h3>Test my setup</h3><p class="hint">Checks your microphone, computer audio (it plays a short ping, so turn your volume up), the notes AI and speed. Speak while it runs.</p>
     <div class="row"><button class="btn" id="selftest" type="button">Test my setup</button></div><ul class="files" id="selftest-out" aria-live="polite"></ul>
     <h3>Fixes</h3>
     <div class="row"><button class="btn" id="copy-log" type="button">Copy error log</button><span class="hint">Personal details removed first.</span></div>
